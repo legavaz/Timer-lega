@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Таймер lega</string>
+
+    <!-- Нижняя навигация -->
+    <string name="nav_timer">Таймер</string>
+    <string name="nav_library">Программы</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Основной экран -->
+    <string name="screen_timer_title">Тренировка</string>
+    <string name="screen_timer_placeholder">Здесь появится основной экран с круговым прогрессом, фазой и кнопками управления.</string>
+    <string name="timer_preview_time">00:00</string>
+    <string name="timer_preview_stage">Готов к старту</string>
+
+    <!-- Библиотека -->
+    <string name="screen_library_title">Библиотека программ</string>
+    <string name="screen_library_placeholder">Здесь появятся сохранённые программы тренировок и пресеты.</string>
+
+    <!-- Конструктор -->
+    <string name="screen_editor_title">Конструктор программы</string>
+    <string name="screen_editor_placeholder">Здесь появится форма создания и редактирования программы.</string>
+
+    <!-- Настройки -->
+    <string name="screen_settings_title">Настройки</string>
+    <string name="screen_settings_placeholder">Здесь появятся озвучка, звук, вибрация и управление моделью распознавания.</string>
+
+    <!-- Онбординг -->
+    <string name="screen_onboarding_title">Настройка приложения</string>
+    <string name="screen_onboarding_placeholder">Здесь появится знакомство с приложением и запрос разрешений.</string>
+
+    <!-- Общие заглушки -->
+    <string name="placeholder_coming_soon">Раздел в разработке</string>
+    <string name="placeholder_stage_hint">Функциональность будет добавлена на следующем этапе.</string>
+
+    <!-- Уведомление тренировки -->
+    <string name="notification_channel_name">Ход тренировки</string>
+    <string name="notification_channel_description">Текущая фаза, остаток времени и управление тренировкой</string>
+    <string name="notification_title_quick">Таймер</string>
+    <string name="notification_title_program">Тренировка</string>
+    <string name="notification_content">%1$s · %2$s</string>
+    <string name="notification_round">Раунд %1$d из %2$d</string>
+    <string name="notification_finished">Тренировка завершена</string>
+    <string name="notification_phase_prepare">Приготовьтесь</string>
+    <string name="notification_phase_work">Работа</string>
+    <string name="notification_phase_rest">Отдых</string>
+    <string name="notification_phase_finished">Финиш</string>
+    <string name="notification_action_pause">Пауза</string>
+    <string name="notification_action_resume">Продолжить</string>
+    <string name="notification_action_skip">Пропустить</string>
+    <string name="notification_action_stop">Стоп</string>
+    <string name="notification_action_microphone">Микрофон</string>
+
+    <!-- Озвучка -->
+    <string name="tts_prepare">Приготовьтесь</string>
+    <string name="tts_work">Работа</string>
+    <string name="tts_rest">Отдых</string>
+    <string name="tts_round">Раунд %1$d из %2$d</string>
+    <string name="tts_pause">Пауза</string>
+    <string name="tts_resume">Продолжаем</string>
+    <string name="tts_finished">Тренировка завершена</string>
+    <string name="tts_time_up">Время вышло</string>
+    <string name="tts_russian_unavailable">Русский голос не найден. Будут использоваться звуковые сигналы.</string>
+    <string name="tts_countdown">%1$d</string>
+
+    <!-- Главный экран -->
+    <string name="timer_phase_idle">Готов к старту</string>
+    <string name="timer_phase_prepare">Приготовьтесь</string>
+    <string name="timer_phase_work">Работа</string>
+    <string name="timer_phase_rest">Отдых</string>
+    <string name="timer_phase_finished">Готово</string>
+    <string name="timer_round">Раунд %1$d из %2$d</string>
+    <string name="timer_total_left">Всего осталось %1$s</string>
+    <string name="timer_finished_message">Тренировка завершена</string>
+    <string name="timer_idle_hint">Выберите длительность или запустите программу из библиотеки.</string>
+    <string name="timer_selected_program">Последняя программа: %1$s</string>
+    <string name="timer_quick_title">Быстрый таймер</string>
+    <string name="timer_quick_minutes">%1$d м</string>
+    <string name="timer_quick_seconds">%1$d с</string>
+    <string name="timer_intervals_name">Интервалы %1$d/%2$d × %3$d</string>
+    <string name="timer_quick_30s">30 с</string>
+    <string name="timer_quick_1m">1 мин</string>
+    <string name="timer_quick_5m">5 мин</string>
+    <string name="timer_quick_10m">10 мин</string>
+
+    <string name="action_start">Старт</string>
+    <string name="action_pause">Пауза</string>
+    <string name="action_resume">Продолжить</string>
+    <string name="action_skip">Пропустить</string>
+    <string name="action_stop">Стоп</string>
+    <string name="action_add_15">+15 с</string>
+    <string name="action_add_round">+ раунд</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_back">Назад</string>
+
+    <!-- Библиотека -->
+    <string name="library_empty">Пока нет программ. Создайте первую.</string>
+    <string name="library_new_program">Новая программа</string>
+    <string name="library_count">Всего программ: %1$d</string>
+    <string name="library_deleted">Программа удалена</string>
+    <string name="library_duplicated">Программа скопирована</string>
+    <string name="library_action_failed">Не удалось выполнить действие</string>
+    <string name="library_delete_title">Удалить программу?</string>
+    <string name="library_delete_message">«%1$s» будет удалена без возможности восстановления.</string>
+    <string name="library_menu_more">Действия</string>
+    <string name="library_menu_edit">Изменить</string>
+    <string name="library_menu_duplicate">Дублировать</string>
+    <string name="library_menu_delete">Удалить</string>
+    <string name="library_start">Запустить</string>
+    <string name="library_total_duration">Длительность %1$s</string>
+
+    <!-- Конструктор -->
+    <string name="editor_title_new">Новая программа</string>
+    <string name="editor_title_edit">Изменить программу</string>
+    <string name="editor_field_name">Название</string>
+    <string name="editor_field_prepare">Подготовка, с</string>
+    <string name="editor_field_work">Работа, с</string>
+    <string name="editor_field_rest">Отдых, с</string>
+    <string name="editor_field_rounds">Раунды</string>
+    <string name="editor_total">Общая длительность: %1$s</string>
+    <string name="editor_loading">Загрузка…</string>
+    <string name="editor_load_failed">Не удалось загрузить программу</string>
+    <string name="editor_save_failed">Не удалось сохранить программу</string>
+    <string name="editor_decrease">Уменьшить</string>
+    <string name="editor_increase">Увеличить</string>
+
+    <string name="error_name_blank">Введите название</string>
+    <string name="error_name_too_long">Не больше 40 символов</string>
+    <string name="error_name_characters">Буквы, цифры, пробел, дефис, подчёркивание, «/» и «×»</string>
+    <string name="error_prepare_range">Допустимо 0–30 секунд</string>
+    <string name="error_work_range">Допустимо 1–3600 секунд</string>
+    <string name="error_rest_range">Допустимо 0–3600 секунд</string>
+    <string name="error_rounds_range">Допустимо 1–99 раундов</string>
+    <string name="error_duplicate_name">Программа с таким названием уже есть</string>
+
+    <!-- Настройки -->
+    <string name="settings_section_signals">Сигналы</string>
+    <string name="settings_tts">Озвучка</string>
+    <string name="settings_tts_desc">Фазы, раунды и отсчёт 3-2-1</string>
+    <string name="settings_sound">Звуковые сигналы</string>
+    <string name="settings_sound_desc">Короткие сигналы на переходах и финише</string>
+    <string name="settings_vibration">Вибрация</string>
+    <string name="settings_vibration_desc">Короткая вибрация на смене фаз</string>
+    <string name="settings_tts_unavailable">Русский голос TTS не найден. Установите голосовые данные в настройках Android — звуковые сигналы продолжат работать.</string>
+    <string name="settings_section_screen">Экран</string>
+    <string name="settings_keep_screen_on">Не гасить экран во время тренировки</string>
+    <string name="settings_keep_screen_on_desc">Экран остаётся включённым, пока идёт отсчёт</string>
+    <string name="settings_section_quick_timers">Быстрые таймеры</string>
+    <string name="settings_quick_timers_desc">Четыре кнопки на главном экране. Значения в секундах.</string>
+    <string name="settings_quick_timer_field">Кнопка %1$d, с</string>
+    <string name="settings_section_listening">Прослушивание</string>
+    <string name="settings_voice_desc">Команды «Таймер, …» распознаются на устройстве без интернета.</string>
+    <string name="settings_auto_off">Автовыключение при бездействии</string>
+    <string name="settings_auto_off_desc">Если команды не поступают, микрофон отключается</string>
+    <string name="settings_auto_off_never">Никогда</string>
+    <string name="settings_auto_off_15">15 минут</string>
+    <string name="settings_auto_off_30">30 минут</string>
+    <string name="settings_auto_off_60">60 минут</string>
+    <string name="settings_section_model">Модель распознавания</string>
+    <string name="settings_model_small">Встроенная small-модель</string>
+    <string name="settings_model_small_desc">Работает офлайн, около 50 МБ</string>
+    <string name="settings_model_full">Полная модель</string>
+    <string name="settings_model_full_desc">Экспериментально, около 1,8 ГБ, только по Wi-Fi</string>
+    <string name="settings_model_downloaded">Загружена</string>
+    <string name="settings_model_not_downloaded">Не загружена</string>
+    <string name="settings_model_not_available">Недоступно в сборке</string>
+    <string name="settings_model_active">Активна</string>
+    <string name="settings_model_download">Загрузить</string>
+    <string name="settings_model_delete">Удалить</string>
+    <string name="settings_section_battery">Батарея</string>
+    <string name="settings_battery_title">Исключить из оптимизации батареи</string>
+    <string name="settings_battery_desc">Помогает таймеру и микрофону работать при выключенном экране</string>
+    <string name="settings_battery_open">Открыть настройки</string>
+    <string name="settings_battery_granted">Приложение уже исключено из оптимизации</string>
+    <string name="settings_section_about">О приложении</string>
+    <string name="settings_version">Версия %1$s</string>
+    <string name="settings_licenses">Vosk и модель vosk-model-small-ru-0.22 — Apache License 2.0</string>
+
+    <!-- Микрофон и голос -->
+    <string name="voice_title">Микрофон</string>
+    <string name="voice_desc">Голосовые команды «Таймер, …» без интернета</string>
+    <string name="voice_status_listening">Слушаю команды</string>
+    <string name="voice_status_speaking">Озвучка — команды временно на паузе</string>
+    <string name="voice_status_loading">Загрузка модели…</string>
+    <string name="voice_error_model">Не удалось загрузить модель распознавания</string>
+    <string name="voice_error_audio">Не удалось включить микрофон</string>
+    <string name="voice_error_open_settings">Открыть настройки</string>
+    <string name="voice_error_retry">Повторить</string>
+    <string name="notification_permission_title">Уведомления отключены</string>
+    <string name="notification_permission_text">Таймер продолжит работать, но без уведомления не будет управления с экрана блокировки. Разрешить уведомления в настройках приложения?</string>
+    <string name="action_open_settings">Открыть настройки</string>
+    <string name="action_later">Позже</string>
+    <string name="voice_error_permission">Нет разрешения на микрофон</string>
+    <string name="voice_battery_title">Включить прослушивание?</string>
+    <string name="voice_battery_text">Непрерывное распознавание расходует примерно 10–20% заряда в час. Включить микрофон?</string>
+    <string name="action_enable">Включить</string>
+    <string name="notification_listening">Слушаю команды</string>
+    <string name="notification_model_loading">Загрузка модели распознавания</string>
+
+    <!-- Голосовые ответы -->
+    <string name="tts_not_heard">Не расслышал, повторите</string>
+    <string name="tts_starting_program">Запускаю %1$s</string>
+    <string name="tts_starting_intervals">Запускаю: %1$d работа, %2$d отдых, %3$d повторов</string>
+    <string name="tts_no_program">Нет выбранной программы</string>
+    <string name="tts_program_not_found">Программа не найдена</string>
+    <string name="tts_program_ambiguous">Уточните программу</string>
+    <string name="tts_round_added">Добавлен раунд</string>
+    <string name="tts_created_program">Создана программа %1$s: %2$d работа, %3$d отдых, %4$d повторов</string>
+    <string name="tts_create_failed">Не удалось создать программу</string>
+    <string name="tts_name_has_digits">В названии есть число. Создайте программу в конструкторе.</string>
+    <string name="tts_duplicate_program">Программа с таким названием уже есть</string>
+
+    <plurals name="tts_starting_seconds">
+        <item quantity="one">Запускаю %d секунду</item>
+        <item quantity="few">Запускаю %d секунды</item>
+        <item quantity="many">Запускаю %d секунд</item>
+        <item quantity="other">Запускаю %d секунд</item>
+    </plurals>
+
+    <plurals name="tts_seconds_added">
+        <item quantity="one">Добавлена %d секунда</item>
+        <item quantity="few">Добавлено %d секунды</item>
+        <item quantity="many">Добавлено %d секунд</item>
+        <item quantity="other">Добавлено %d секунд</item>
+    </plurals>
+
+    <!-- Онбординг -->
+    <string name="onboarding_title">Добро пожаловать</string>
+    <string name="onboarding_subtitle">Интервальный таймер с офлайн-голосовым управлением</string>
+    <string name="onboarding_mic_title">Микрофон</string>
+    <string name="onboarding_mic_text">Приложению нужен микрофон, чтобы слышать команды «Таймер, …». Распознавание идёт на устройстве, без интернета.</string>
+    <string name="onboarding_notifications_title">Уведомления</string>
+    <string name="onboarding_notifications_text">Постоянное уведомление показывает фазу и позволяет управлять тренировкой с экрана блокировки.</string>
+    <string name="onboarding_battery_title">Батарея</string>
+    <string name="onboarding_battery_text">Исключите приложение из оптимизации батареи, чтобы таймер и микрофон работали при выключенном экране.</string>
+    <string name="onboarding_grant">Разрешить</string>
+    <string name="onboarding_granted">Разрешено</string>
+    <string name="onboarding_not_required">Не требуется</string>
+    <string name="onboarding_battery_open">Настроить</string>
+    <string name="onboarding_battery_granted">Уже настроено</string>
+    <string name="onboarding_start">Начать</string>
+    <string name="onboarding_hint">Разрешения можно выдать позже в настройках Android.</string>
+</resources>

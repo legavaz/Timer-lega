@@ -1,0 +1,539 @@
+package ru.timer.app.ui.timer
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ru.timer.app.App
+import ru.timer.app.R
+import ru.timer.app.domain.model.WorkoutProgram
+import ru.timer.app.domain.settings.AppSettings
+import ru.timer.app.domain.timer.TimerState
+import ru.timer.app.domain.timer.formatMmSs
+import ru.timer.app.ui.AppViewModelFactory
+import ru.timer.app.ui.theme.TimerTheme
+import ru.timer.app.ui.util.findActivity
+import ru.timer.app.voice.VoiceError
+import ru.timer.app.voice.VoiceState
+
+@Composable
+fun TimerScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    val viewModel: TimerViewModel = viewModel(
+        factory = remember(container) { AppViewModelFactory(container) },
+    )
+
+    val state by viewModel.timerState.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val selectedProgram by viewModel.selectedProgram.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val voiceLevel by viewModel.voiceLevel.collectAsStateWithLifecycle()
+    val ttsSpeaking by viewModel.ttsSpeaking.collectAsStateWithLifecycle()
+
+    var showVoiceWarning by remember { mutableStateOf(false) }
+    var showNotificationDenied by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (!granted) showNotificationDenied = true
+        },
+    )
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                showVoiceWarning = true
+            } else {
+                container.voiceState.update { it.copy(error = VoiceError.PermissionDenied) }
+            }
+        },
+    )
+
+    val requestNotificationsIfNeeded = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    SetKeepScreenOn(enabled = settings.keepScreenOn && state.isActive)
+
+    TimerContent(
+        state = state,
+        selectedProgram = selectedProgram,
+        voiceState = voiceState,
+        voiceLevel = voiceLevel,
+        ttsSpeaking = ttsSpeaking,
+        quickTimers = settings.quickTimersSec,
+        onStartQuick = { seconds ->
+            requestNotificationsIfNeeded()
+            viewModel.startQuickTimer(seconds)
+        },
+        onStart = {
+            requestNotificationsIfNeeded()
+            val timer = viewModel.timerState.value
+            val program = selectedProgram
+            when {
+                timer.isFinished && timer.isQuickTimer -> viewModel.startLastQuickTimer()
+                timer.isFinished && !timer.isQuickTimer -> {
+                    if (program != null) {
+                        viewModel.startProgram(program)
+                    } else {
+                        viewModel.startLastQuickTimer()
+                    }
+                }
+
+                program != null -> viewModel.startProgram(program)
+                else -> viewModel.startLastQuickTimer()
+            }
+        },
+        onTogglePause = viewModel::togglePause,
+        onSkip = viewModel::skip,
+        onStop = viewModel::stop,
+        onAdd15 = { viewModel.addSeconds(15) },
+        onAddRound = viewModel::addRound,
+        onVoiceToggle = { enabled ->
+            if (!enabled) {
+                viewModel.stopListening()
+            } else {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    showVoiceWarning = true
+                } else {
+                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        },
+        modifier = modifier,
+    )
+
+    if (showVoiceWarning) {
+        AlertDialog(
+            onDismissRequest = { showVoiceWarning = false },
+            title = { Text(stringResource(R.string.voice_battery_title)) },
+            text = { Text(stringResource(R.string.voice_battery_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showVoiceWarning = false
+                        viewModel.startListening()
+                    },
+                ) {
+                    Text(stringResource(R.string.action_enable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVoiceWarning = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showNotificationDenied) {
+        AlertDialog(
+            onDismissRequest = { showNotificationDenied = false },
+            title = { Text(stringResource(R.string.notification_permission_title)) },
+            text = { Text(stringResource(R.string.notification_permission_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showNotificationDenied = false
+                        openAppSettings(context)
+                    },
+                ) {
+                    Text(stringResource(R.string.action_open_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotificationDenied = false }) {
+                    Text(stringResource(R.string.action_later))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TimerContent(
+    state: TimerState,
+    selectedProgram: WorkoutProgram?,
+    voiceState: VoiceState,
+    voiceLevel: Float,
+    ttsSpeaking: Boolean,
+    quickTimers: List<Int>,
+    onStartQuick: (Int) -> Unit,
+    onStart: () -> Unit,
+    onTogglePause: () -> Unit,
+    onSkip: () -> Unit,
+    onStop: () -> Unit,
+    onAdd15: () -> Unit,
+    onAddRound: () -> Unit,
+    onVoiceToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val startLabel = when {
+        state.isRunning && state.isPaused -> stringResource(R.string.action_resume)
+        state.isRunning -> stringResource(R.string.action_pause)
+        else -> stringResource(R.string.action_start)
+    }
+    val context = LocalContext.current
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val trainingName = when {
+            state.isQuickTimer -> stringResource(R.string.timer_quick_title)
+            state.programName.isNotBlank() -> state.programName
+            selectedProgram != null -> selectedProgram.name
+            else -> stringResource(R.string.timer_quick_title)
+        }
+        Text(
+            text = trainingName,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (state.phase != ru.timer.app.domain.timer.TimerPhase.Idle) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        CircularTimer(state = state)
+
+        if (state.isActive && state.totalRounds > 1) {
+            Text(
+                text = stringResource(
+                    R.string.timer_total_left,
+                    formatMmSs(state.totalRemainingSeconds),
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(
+                onClick = {
+                    if (state.isRunning) onTogglePause() else onStart()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp),
+            ) {
+                Text(startLabel, style = MaterialTheme.typography.titleMedium)
+            }
+            FilledTonalButton(
+                onClick = onSkip,
+                enabled = state.isRunning,
+                modifier = Modifier.height(56.dp),
+            ) {
+                Text(stringResource(R.string.action_skip))
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onAdd15,
+                enabled = state.isRunning,
+                modifier = Modifier.weight(0.9f),
+            ) {
+                Text(
+                    stringResource(R.string.action_add_15),
+                    maxLines = 1,
+                )
+            }
+            OutlinedButton(
+                onClick = onAddRound,
+                enabled = state.isRunning,
+                modifier = Modifier.weight(1.2f),
+            ) {
+                Text(
+                    stringResource(R.string.action_add_round),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            OutlinedButton(
+                onClick = onStop,
+                enabled = state.phase != ru.timer.app.domain.timer.TimerPhase.Idle,
+                modifier = Modifier.weight(0.9f),
+            ) {
+                Text(
+                    stringResource(R.string.action_stop),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Text(
+            text = stringResource(R.string.timer_quick_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            quickTimers.take(4).forEach { seconds ->
+                AssistChip(
+                    onClick = { onStartQuick(seconds) },
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(
+                            text = quickTimerLabel(seconds),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        val voiceStatus = voiceStatusText(voiceState, ttsSpeaking)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = voiceState.isListening || voiceState.isModelLoading,
+                    enabled = !voiceState.isModelLoading,
+                    role = Role.Switch,
+                    onValueChange = onVoiceToggle,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.voice_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (voiceStatus.isNotBlank()) {
+                    Text(
+                        text = voiceStatus,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = when {
+                            voiceState.error != null -> MaterialTheme.colorScheme.error
+                            voiceState.isListening && ttsSpeaking ->
+                                MaterialTheme.colorScheme.primary
+
+                            voiceState.isListening -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            if (voiceState.isModelLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(22.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Switch(
+                checked = voiceState.isListening || voiceState.isModelLoading,
+                onCheckedChange = null,
+                enabled = !voiceState.isModelLoading,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+
+        if (voiceState.error != null) {
+            TextButton(
+                onClick = {
+                    if (voiceState.error == VoiceError.PermissionDenied) {
+                        openAppSettings(context)
+                    } else {
+                        onVoiceToggle(true)
+                    }
+                },
+            ) {
+                Text(
+                    stringResource(
+                        if (voiceState.error == VoiceError.PermissionDenied) {
+                            R.string.voice_error_open_settings
+                        } else {
+                            R.string.voice_error_retry
+                        },
+                    ),
+                )
+            }
+        }
+
+        if (voiceState.isListening) {
+            Spacer(Modifier.height(6.dp))
+            MicWave(
+                level = voiceLevel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun quickTimerLabel(seconds: Int): String =
+    if (seconds >= 60 && seconds % 60 == 0) {
+        stringResource(R.string.timer_quick_minutes, seconds / 60)
+    } else {
+        stringResource(R.string.timer_quick_seconds, seconds)
+    }
+
+private fun openAppSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
+    )
+    context.startActivity(intent)
+}
+
+@Composable
+private fun voiceStatusText(voiceState: VoiceState, ttsSpeaking: Boolean): String = when {
+    voiceState.isModelLoading -> stringResource(R.string.voice_status_loading)
+    voiceState.error == VoiceError.PermissionDenied ->
+        stringResource(R.string.voice_error_permission)
+
+    voiceState.error == VoiceError.ModelLoadFailed ->
+        stringResource(R.string.voice_error_model)
+
+    voiceState.error == VoiceError.AudioInitFailed ->
+        stringResource(R.string.voice_error_audio)
+
+    voiceState.isListening && ttsSpeaking -> stringResource(R.string.voice_status_speaking)
+    voiceState.isListening -> stringResource(R.string.voice_status_listening)
+    else -> ""
+}
+
+@Composable
+private fun SetKeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(enabled) {
+        val window = view.context.findActivity()?.window
+        if (enabled) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0D1117)
+@Composable
+private fun TimerContentPreview() {
+    TimerTheme {
+        TimerContent(
+            state = TimerState(
+                phase = ru.timer.app.domain.timer.TimerPhase.Work,
+                round = 2,
+                totalRounds = 3,
+                remainingMs = 18_000L,
+                phaseDurationMs = 30_000L,
+                isRunning = true,
+                totalRemainingMs = 78_000L,
+            ),
+            selectedProgram = null,
+            voiceState = VoiceState(),
+            voiceLevel = 0f,
+            ttsSpeaking = false,
+            quickTimers = listOf(30, 60, 300, 600),
+            onStartQuick = {},
+            onStart = {},
+            onTogglePause = {},
+            onSkip = {},
+            onStop = {},
+            onAdd15 = {},
+            onAddRound = {},
+            onVoiceToggle = {},
+        )
+    }
+}
