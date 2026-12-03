@@ -47,6 +47,7 @@
 | <img src="screenshots/15-settings-quick-timers.png" width="260"> | Настройка четырёх быстрых таймеров |
 | <img src="screenshots/16-settings-listening-model.png" width="260"> | Прослушивание и модель распознавания |
 | <img src="screenshots/17-settings-battery-about.png" width="260"> | Батарея, версия и лицензии |
+| <img src="screenshots/20-settings-about-qr.png" width="260"> | QR-код на страницу релизов внутри приложения |
 
 ## Уведомление
 

@@ -177,6 +177,10 @@
     <string name="settings_section_about">О приложении</string>
     <string name="settings_version">Версия %1$s</string>
     <string name="settings_licenses">Vosk и модель vosk-model-small-ru-0.22 — Apache License 2.0</string>
+    <string name="settings_releases_title">Страница релизов</string>
+    <string name="settings_releases_desc">Последняя версия приложения и APK</string>
+    <string name="settings_releases_qr_desc">QR-код: страница релизов GitHub</string>
+    <string name="settings_releases_url">https://github.com/legavaz/Timer-lega/releases</string>
 
     <!-- Микрофон и голос -->
     <string name="voice_title">Микрофон</string>
