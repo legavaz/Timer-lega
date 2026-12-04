@@ -19,6 +19,7 @@ class RoutesTest {
             Routes.LIBRARY,
             Routes.SETTINGS,
             Routes.ONBOARDING,
+            Routes.WAKE_WORD,
             Routes.EDITOR,
         )
         assertEquals(all.size, all.toSet().size)

@@ -15,6 +15,7 @@ data class VoiceState(
     val isListening: Boolean = false,
     val isModelLoading: Boolean = false,
     val error: VoiceError? = null,
+    val lastHeard: String = "",
 )
 
 /** Общее состояние микрофона для UI, уведомления и сервиса. */

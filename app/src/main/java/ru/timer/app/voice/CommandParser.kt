@@ -4,25 +4,51 @@ package ru.timer.app.voice
  * Чистый Kotlin-парсер голосовых команд. На вход — финальный текст Vosk,
  * на выход — команда, отсутствие префикса или «не расслышал».
  */
-class CommandParser {
+class CommandParser(wakeWord: String = DEFAULT_PREFIX) {
+
+    @Volatile
+    private var wakeWord: String = normalizeText(wakeWord).ifBlank { DEFAULT_PREFIX }
+
+    val wakeWordTokenCount: Int
+        get() = wakeWord.split(' ').count { it.isNotBlank() }.coerceAtLeast(1)
+
+    fun setWakeWord(value: String) {
+        wakeWord = normalizeText(value).ifBlank { DEFAULT_PREFIX }
+    }
 
     fun parse(raw: String): ParseResult {
         val normalized = normalizeText(raw)
         if (normalized.isBlank()) return ParseResult.NoPrefix
 
-        val tokens = normalized.split(' ')
+        val tokens = normalized.split(' ').filter { it.isNotBlank() }
         if (tokens.isEmpty()) return ParseResult.NoPrefix
-        if (!isTimerPrefix(tokens.first())) return ParseResult.NoPrefix
+        val wakeTokens = wakeWord.split(' ').filter { it.isNotBlank() }
+        if (wakeTokens.isEmpty()) return ParseResult.NoPrefix
+        if (tokens.size < wakeTokens.size) return ParseResult.NoPrefix
 
-        val body = tokens.drop(1)
+        for (index in wakeTokens.indices) {
+            if (!tokenMatches(tokens[index], wakeTokens[index])) {
+                return ParseResult.NoPrefix
+            }
+        }
+
+        val body = tokens.drop(wakeTokens.size)
         if (body.isEmpty()) return ParseResult.NotUnderstood
 
         val command = parseBody(body) ?: return ParseResult.NotUnderstood
         return ParseResult.Command(command)
     }
 
-    fun isTimerPrefix(word: String): Boolean =
-        word == PREFIX || levenshtein(word, PREFIX) <= 1
+    fun isTimerPrefix(word: String): Boolean {
+        val wakeTokens = wakeWord.split(' ').filter { it.isNotBlank() }
+        return wakeTokens.size == 1 && tokenMatches(normalizeText(word), wakeTokens.first())
+    }
+
+    private fun tokenMatches(actual: String, expected: String): Boolean {
+        if (actual == expected) return true
+        if (expected.length < MIN_FUZZY_LENGTH) return false
+        return levenshtein(actual, expected) <= 1
+    }
 
     private fun parseBody(tokens: List<String>): VoiceCommand? {
         parseCreateProgram(tokens)?.let { return it }
@@ -312,7 +338,8 @@ class CommandParser {
     }
 
     private companion object {
-        const val PREFIX = "таймер"
+        const val DEFAULT_PREFIX = "таймер"
+        const val MIN_FUZZY_LENGTH = 5
 
         val ADD_WORDS = setOf("добавь", "добавить", "прибавь", "прибавить", "плюс", "еще", "ещё")
 

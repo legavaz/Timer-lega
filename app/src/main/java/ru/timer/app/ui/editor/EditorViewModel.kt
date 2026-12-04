@@ -1,5 +1,6 @@
 package ru.timer.app.ui.editor
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,11 +8,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
 import ru.timer.app.domain.model.ProgramValidationError
 import ru.timer.app.domain.model.ProgramValidator
+import ru.timer.app.domain.model.RoundMedia
+import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.model.WorkoutProgram
+
+enum class MediaEditError {
+    TooLarge,
+    Unsupported,
+}
 
 data class EditorUiState(
     val isLoading: Boolean = false,
@@ -30,31 +39,47 @@ data class EditorUiState(
     val loadFailed: Boolean = false,
     val saveFailed: Boolean = false,
     val saved: Boolean = false,
+    val mediaByRound: List<RoundMedia> = emptyList(),
+    val mediaBusy: Boolean = false,
+    val mediaError: MediaEditError? = null,
+    val orphanMediaPrompt: Boolean = false,
 ) {
     val totalDurationSec: Int
         get() = prepareSec + workSec * rounds + restSec * (rounds - 1).coerceAtLeast(0)
 
     val isEditing: Boolean
         get() = programId > 0L
+
+    val mediaFileCount: Int
+        get() = mediaByRound.sumOf { it.files.size }
+
+    val mediaRoundCount: Int
+        get() = mediaByRound.count { it.files.isNotEmpty() }
+
+    val hasOrphanMedia: Boolean
+        get() = mediaByRound.any { it.round > rounds && it.files.isNotEmpty() }
 }
 
 class EditorViewModel(
     private val programId: Long,
     private val repository: ProgramRepository,
+    private val mediaStorage: MediaStorage,
 ) : ViewModel() {
+
+    private val effectiveProgramId = programId.coerceAtLeast(0L)
 
     private val _state = MutableStateFlow(
         EditorUiState(
-            isLoading = programId > 0L,
-            programId = programId,
+            isLoading = effectiveProgramId > 0L,
+            programId = effectiveProgramId,
         ),
     )
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
 
     init {
-        if (programId > 0L) {
+        if (effectiveProgramId > 0L) {
             viewModelScope.launch {
-                val program = repository.getProgram(programId)
+                val program = repository.getProgram(effectiveProgramId)
                 if (program == null) {
                     _state.update { it.copy(isLoading = false, loadFailed = true) }
                 } else {
@@ -67,6 +92,7 @@ class EditorViewModel(
                             workSec = program.workSec,
                             restSec = program.restSec,
                             rounds = program.rounds,
+                            mediaByRound = program.mediaByRound,
                         )
                     }
                 }
@@ -102,9 +128,156 @@ class EditorViewModel(
         }
     }
 
-    fun save() {
+    fun addImages(round: Int, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, mediaError = null) }
+            val imported = uris.mapNotNull { mediaStorage.importUri(it) }
+            if (imported.isEmpty()) {
+                _state.update { it.copy(mediaBusy = false, mediaError = MediaEditError.Unsupported) }
+                return@launch
+            }
+            val current = _state.value
+            val allFiles = current.mediaByRound.flatMap { it.files } + imported.map { it.name }
+            if (mediaStorage.totalBytes(allFiles) > MediaStorage.MAX_PROGRAM_BYTES) {
+                mediaStorage.delete(imported.map { it.name })
+                _state.update { it.copy(mediaBusy = false, mediaError = MediaEditError.TooLarge) }
+                return@launch
+            }
+            _state.update { state ->
+                val existing = state.mediaByRound.firstOrNull { it.round == round }
+                val updated = if (existing == null || existing.type != RoundMediaType.Images) {
+                    RoundMedia(
+                        round = round,
+                        type = RoundMediaType.Images,
+                        intervalSec = RoundMedia.DEFAULT_INTERVAL_SEC,
+                        files = imported.map { it.name },
+                    )
+                } else {
+                    existing.copy(
+                        type = RoundMediaType.Images,
+                        files = existing.files + imported.map { it.name },
+                    )
+                }
+                state.copy(
+                    mediaBusy = false,
+                    mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
+                )
+            }
+        }
+    }
+
+    fun addVideo(round: Int, uri: Uri) {
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, mediaError = null) }
+            val imported = mediaStorage.importUri(uri)
+            if (imported == null) {
+                _state.update { it.copy(mediaBusy = false, mediaError = MediaEditError.Unsupported) }
+                return@launch
+            }
+            val current = _state.value
+            val oldFiles = current.mediaByRound.firstOrNull { it.round == round }?.files.orEmpty()
+            val allFiles = current.mediaByRound.flatMap { it.files } - oldFiles + imported.name
+            if (mediaStorage.totalBytes(allFiles) > MediaStorage.MAX_PROGRAM_BYTES) {
+                mediaStorage.delete(listOf(imported.name))
+                _state.update { it.copy(mediaBusy = false, mediaError = MediaEditError.TooLarge) }
+                return@launch
+            }
+            val type = mediaStorage.mimeType(imported.name).let { mime ->
+                if (mime == "image/gif") RoundMediaType.Gif else RoundMediaType.Video
+            }
+            _state.update { state ->
+                val updated = RoundMedia(
+                    round = round,
+                    type = type,
+                    intervalSec = RoundMedia.DEFAULT_INTERVAL_SEC,
+                    files = listOf(imported.name),
+                )
+                state.copy(
+                    mediaBusy = false,
+                    mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
+                )
+            }
+        }
+    }
+
+    fun addCameraFile(round: Int, file: java.io.File) {
+        if (!file.isFile) return
+        val current = _state.value
+        val allFiles = current.mediaByRound.flatMap { it.files } + file.name
+        if (mediaStorage.totalBytes(allFiles) > MediaStorage.MAX_PROGRAM_BYTES) {
+            file.delete()
+            _state.update { it.copy(mediaError = MediaEditError.TooLarge) }
+            return
+        }
+        _state.update { state ->
+            val existing = state.mediaByRound.firstOrNull { it.round == round }
+            val updated = if (existing == null || existing.type != RoundMediaType.Images) {
+                RoundMedia(
+                    round = round,
+                    type = RoundMediaType.Images,
+                    intervalSec = RoundMedia.DEFAULT_INTERVAL_SEC,
+                    files = listOf(file.name),
+                )
+            } else {
+                existing.copy(
+                    type = RoundMediaType.Images,
+                    files = existing.files + file.name,
+                )
+            }
+            state.copy(
+                mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
+                mediaError = null,
+            )
+        }
+    }
+
+    fun removeMediaFile(round: Int, name: String) {
+        _state.update { state ->
+            val updated = state.mediaByRound.mapNotNull { media ->
+                if (media.round != round) return@mapNotNull media
+                val files = media.files - name
+                if (files.isEmpty()) null else media.copy(files = files)
+            }
+            state.copy(mediaByRound = updated)
+        }
+    }
+
+    fun setMediaInterval(round: Int, seconds: Int) {
+        _state.update { state ->
+            state.copy(
+                mediaByRound = state.mediaByRound.map { media ->
+                    if (media.round == round) {
+                        media.copy(intervalSec = seconds.coerceIn(1, 3600))
+                    } else {
+                        media
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearRoundMedia(round: Int) {
+        _state.update { state ->
+            state.copy(mediaByRound = state.mediaByRound.filterNot { it.round == round })
+        }
+    }
+
+    fun dismissMediaError() {
+        _state.update { it.copy(mediaError = null) }
+    }
+
+    fun dismissOrphanPrompt() {
+        _state.update { it.copy(orphanMediaPrompt = false) }
+    }
+
+    fun save(dropOrphanMedia: Boolean = false) {
         val current = _state.value
         if (current.isSaving) return
+        if (current.hasOrphanMedia && !dropOrphanMedia) {
+            _state.update { it.copy(orphanMediaPrompt = true) }
+            return
+        }
 
         val program = WorkoutProgram(
             id = current.programId,
@@ -113,6 +286,9 @@ class EditorViewModel(
             workSec = current.workSec,
             restSec = current.restSec,
             rounds = current.rounds,
+            mediaByRound = current.mediaByRound.filter {
+                it.round in 1..current.rounds && it.files.isNotEmpty()
+            },
         )
 
         val validation = ProgramValidator.validate(program)

@@ -10,10 +10,13 @@ import ru.timer.app.audio.TtsStatus
 import ru.timer.app.data.prefs.SettingsRepository
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.timer.WorkoutController
+import ru.timer.app.voice.VoiceControlManager
+import ru.timer.app.voice.VoiceState
 
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     controller: WorkoutController,
+    private val voiceControl: VoiceControlManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
@@ -23,6 +26,24 @@ class SettingsViewModel(
     )
 
     val ttsStatus: StateFlow<TtsStatus> = controller.ttsStatus
+
+    val voiceState: StateFlow<VoiceState> = voiceControl.state
+
+    fun setWakeWord(value: String) {
+        viewModelScope.launch { settingsRepository.setWakeWord(value) }
+    }
+
+    fun setVideoSoundEnabled(value: Boolean) {
+        viewModelScope.launch { settingsRepository.setVideoSoundEnabled(value) }
+    }
+
+    fun startVoiceTest() {
+        voiceControl.startListening()
+    }
+
+    fun stopVoiceTest() {
+        voiceControl.stopListening()
+    }
 
     fun setTtsEnabled(value: Boolean) {
         viewModelScope.launch { settingsRepository.setTtsEnabled(value) }

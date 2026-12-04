@@ -27,6 +27,27 @@ class CommandParserTest {
     }
 
     @Test
+    fun `custom wake word replaces timer`() {
+        val custom = CommandParser("Алиса")
+        assertEquals(
+            VoiceCommand.StartQuickTimer(30),
+            (custom.parse("Алиса, 30 секунд") as ParseResult.Command).command,
+        )
+        assertEquals(ParseResult.NoPrefix, custom.parse("Таймер, 30 секунд"))
+    }
+
+    @Test
+    fun `multi word wake phrase is supported`() {
+        val custom = CommandParser("Маркер, таймер")
+        assertEquals(2, custom.wakeWordTokenCount)
+        assertEquals(
+            VoiceCommand.Pause,
+            (custom.parse("Маркер, таймер, пауза") as ParseResult.Command).command,
+        )
+        assertEquals(ParseResult.NoPrefix, custom.parse("Таймер, пауза"))
+    }
+
+    @Test
     fun `quick timer with digits and seconds`() {
         assertEquals(VoiceCommand.StartQuickTimer(30), command("Таймер, 30 секунд"))
     }

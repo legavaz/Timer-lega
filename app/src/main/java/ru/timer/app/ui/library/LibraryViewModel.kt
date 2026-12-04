@@ -3,11 +3,16 @@ package ru.timer.app.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.timer.app.data.exchange.ExportResult
+import ru.timer.app.data.exchange.ImportResult
+import ru.timer.app.data.exchange.ProgramPackageManager
 import ru.timer.app.data.prefs.SettingsRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
@@ -19,12 +24,19 @@ enum class LibraryMessage {
     Deleted,
     DuplicateFailed,
     DeleteFailed,
+    Imported,
+    Replaced,
+    Exported,
+    ImportFailed,
+    ExportFailed,
+    TooLarge,
 }
 
 class LibraryViewModel(
     private val repository: ProgramRepository,
     private val controller: WorkoutController,
     private val settingsRepository: SettingsRepository,
+    private val packageManager: ProgramPackageManager,
 ) : ViewModel() {
 
     val programs: StateFlow<List<WorkoutProgram>> = repository.programs.stateIn(
@@ -35,6 +47,12 @@ class LibraryViewModel(
 
     private val _messages = MutableSharedFlow<LibraryMessage>(extraBufferCapacity = 1)
     val messages = _messages.asSharedFlow()
+
+    private val _pendingImport = MutableStateFlow<WorkoutProgram?>(null)
+    val pendingImport: StateFlow<WorkoutProgram?> = _pendingImport.asStateFlow()
+
+    private val _isWorking = MutableStateFlow(false)
+    val isWorking: StateFlow<Boolean> = _isWorking.asStateFlow()
 
     fun start(program: WorkoutProgram) {
         controller.startProgram(program.toTimerConfig())
@@ -56,6 +74,102 @@ class LibraryViewModel(
         viewModelScope.launch {
             repository.delete(id)
             _messages.tryEmit(LibraryMessage.Deleted)
+        }
+    }
+
+    fun import(uri: android.net.Uri) {
+        if (_isWorking.value) return
+        viewModelScope.launch {
+            _isWorking.value = true
+            try {
+                when (val result = packageManager.import(uri)) {
+                    is ImportResult.Success -> {
+                        val existing = repository.findByName(result.program.name)
+                        if (existing != null && existing.id != result.program.id) {
+                            _pendingImport.value = result.program
+                        } else {
+                            saveImported(result.program, replace = false)
+                        }
+                    }
+
+                    is ImportResult.Failure -> {
+                        _messages.tryEmit(
+                            if (result.error == ru.timer.app.data.exchange.ImportError.TooLarge) {
+                                LibraryMessage.TooLarge
+                            } else {
+                                LibraryMessage.ImportFailed
+                            },
+                        )
+                    }
+                }
+            } finally {
+                _isWorking.value = false
+            }
+        }
+    }
+
+    fun resolveImport(replace: Boolean) {
+        val pending = _pendingImport.value ?: return
+        _pendingImport.value = null
+        viewModelScope.launch {
+            _isWorking.value = true
+            try {
+                saveImported(pending, replace)
+            } finally {
+                _isWorking.value = false
+            }
+        }
+    }
+
+    fun cancelImport() {
+        _pendingImport.value?.let(packageManager::discard)
+        _pendingImport.value = null
+    }
+
+    fun export(programId: Long, uri: android.net.Uri) {
+        if (_isWorking.value) return
+        viewModelScope.launch {
+            _isWorking.value = true
+            try {
+                val program = repository.getProgram(programId)
+                if (program == null) {
+                    _messages.tryEmit(LibraryMessage.ExportFailed)
+                    return@launch
+                }
+                when (packageManager.export(program, uri)) {
+                    ExportResult.Success -> _messages.tryEmit(LibraryMessage.Exported)
+                    ExportResult.TooLarge -> _messages.tryEmit(LibraryMessage.TooLarge)
+                    ExportResult.IoError -> _messages.tryEmit(LibraryMessage.ExportFailed)
+                }
+            } finally {
+                _isWorking.value = false
+            }
+        }
+    }
+
+    private suspend fun saveImported(program: WorkoutProgram, replace: Boolean) {
+        val target = if (replace) {
+            val existing = repository.findByName(program.name)
+            if (existing != null) {
+                repository.replace(existing.id, program)
+            } else {
+                repository.save(program)
+            }
+        } else if (repository.findByName(program.name) != null) {
+            repository.save(program.copy(name = repository.uniqueName(program.name)))
+        } else {
+            repository.save(program)
+        }
+
+        when (target) {
+            is ProgramSaveResult.Success -> {
+                _messages.tryEmit(if (replace) LibraryMessage.Replaced else LibraryMessage.Imported)
+            }
+
+            else -> {
+                packageManager.discard(program)
+                _messages.tryEmit(LibraryMessage.ImportFailed)
+            }
         }
     }
 

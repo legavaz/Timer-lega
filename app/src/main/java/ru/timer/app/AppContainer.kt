@@ -6,6 +6,8 @@ import ru.timer.app.audio.SfxPlayer
 import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.db.TimerDatabase
+import ru.timer.app.data.exchange.ProgramPackageManager
+import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.data.prefs.SettingsRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.domain.timer.Clock
@@ -30,8 +32,14 @@ class AppContainer(context: Context) {
 
     private val database: TimerDatabase by lazy { TimerDatabase.create(appContext) }
 
+    val mediaStorage: MediaStorage by lazy { MediaStorage(appContext) }
+
     val programRepository: ProgramRepository by lazy {
-        ProgramRepository(database.workoutProgramDao())
+        ProgramRepository(database.workoutProgramDao(), mediaStorage)
+    }
+
+    val programPackageManager: ProgramPackageManager by lazy {
+        ProgramPackageManager(appContext, mediaStorage)
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }

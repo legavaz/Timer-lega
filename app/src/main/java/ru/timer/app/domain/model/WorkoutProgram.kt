@@ -11,10 +11,21 @@ data class WorkoutProgram(
     val workSec: Int,
     val restSec: Int,
     val rounds: Int,
+    val mediaByRound: List<RoundMedia> = emptyList(),
 ) {
     /** Подготовка + все рабочие фазы + отдых только между раундами. */
     val totalDurationSec: Int
         get() = prepareSec + workSec * rounds + restSec * (rounds - 1).coerceAtLeast(0)
+
+    /** Медиа конкретного раунда (1..rounds), если оно добавлено. */
+    fun mediaForRound(round: Int): RoundMedia? =
+        mediaByRound.firstOrNull { it.round == round && it.files.isNotEmpty() }
+
+    val mediaFileCount: Int
+        get() = mediaByRound.sumOf { it.files.size }
+
+    val hasMedia: Boolean
+        get() = mediaByRound.any { it.files.isNotEmpty() }
 
     /** Схема для карточки: «30 / 10 × 3». */
     val scheme: String

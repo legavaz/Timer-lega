@@ -4,13 +4,14 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import ru.timer.app.data.Presets
 import ru.timer.app.domain.model.normalizeProgramNameKey
 
 @Database(
     entities = [WorkoutProgramEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class TimerDatabase : RoomDatabase() {
@@ -24,7 +25,7 @@ abstract class TimerDatabase : RoomDatabase() {
             context.applicationContext,
             TimerDatabase::class.java,
             DB_NAME,
-        ).addCallback(
+        ).addMigrations(MIGRATION_1_2).addCallback(
             object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
@@ -32,6 +33,14 @@ abstract class TimerDatabase : RoomDatabase() {
                 }
             },
         ).build()
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE workout_programs ADD COLUMN mediaJson TEXT NOT NULL DEFAULT '[]'",
+                )
+            }
+        }
 
         /** Пресеты вставляются один раз — при создании базы. */
         private fun seedPresets(db: SupportSQLiteDatabase) {

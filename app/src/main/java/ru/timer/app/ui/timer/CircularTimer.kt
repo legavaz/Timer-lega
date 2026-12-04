@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -29,14 +31,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.timer.app.R
+import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.domain.timer.formatMmSs
+import java.io.File
 
 @Composable
 fun CircularTimer(
     state: TimerState,
     modifier: Modifier = Modifier,
+    mediaFile: File? = null,
+    mediaType: RoundMediaType? = null,
+    mediaPaused: Boolean = false,
+    mediaSoundEnabled: Boolean = false,
+    showText: Boolean = true,
 ) {
     val targetProgress = if (state.phaseDurationMs > 0L) {
         (1f - state.remainingMs.toFloat() / state.phaseDurationMs.toFloat()).coerceIn(0f, 1f)
@@ -64,6 +73,18 @@ fun CircularTimer(
             .aspectRatio(1f),
         contentAlignment = Alignment.Center,
     ) {
+        if (mediaFile != null && mediaType != null) {
+            RoundMediaView(
+                file = mediaFile,
+                type = mediaType,
+                paused = mediaPaused,
+                soundEnabled = mediaSoundEnabled,
+                modifier = Modifier
+                    .fillMaxSize(0.82f)
+                    .clip(CircleShape),
+            )
+        }
+
         Canvas(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
             val strokeWidth = 18.dp.toPx()
             val inset = strokeWidth / 2f
@@ -91,6 +112,7 @@ fun CircularTimer(
             )
         }
 
+        if (showText) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -151,6 +173,7 @@ fun CircularTimer(
                     )
                 }
             }
+        }
         }
     }
 }

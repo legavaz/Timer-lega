@@ -1,10 +1,14 @@
 package ru.timer.app.ui.settings
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,12 +33,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +57,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,8 +69,11 @@ import ru.timer.app.R
 import ru.timer.app.audio.TtsStatus
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.domain.settings.AsrModel
+import ru.timer.app.domain.settings.WakeWordPresets
 import ru.timer.app.ui.AppViewModelFactory
 import ru.timer.app.ui.components.NumberField
+import ru.timer.app.voice.VoiceError
+import ru.timer.app.voice.VoiceState
 
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier) {
@@ -74,16 +84,47 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     )
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val ttsStatus by viewModel.ttsStatus.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                viewModel.startVoiceTest()
+            } else {
+                container.voiceState.update { it.copy(error = VoiceError.PermissionDenied) }
+            }
+        },
+    )
+    val onTestVoice = {
+        if (voiceState.isListening || voiceState.isModelLoading) {
+            viewModel.stopVoiceTest()
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.startVoiceTest()
+            } else {
+                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
 
     SettingsContent(
         settings = settings,
         ttsStatus = ttsStatus,
+        voiceState = voiceState,
         onTtsChange = viewModel::setTtsEnabled,
         onSoundChange = viewModel::setSoundEnabled,
         onVibrationChange = viewModel::setVibrationEnabled,
+        onVideoSoundChange = viewModel::setVideoSoundEnabled,
         onKeepScreenOnChange = viewModel::setKeepScreenOn,
         onAutoOffChange = viewModel::setListeningAutoOffMinutes,
         onQuickTimerChange = viewModel::setQuickTimer,
+        onWakeWordChange = viewModel::setWakeWord,
+        onTestVoice = onTestVoice,
         modifier = modifier,
     )
 }
@@ -92,12 +133,16 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 private fun SettingsContent(
     settings: AppSettings,
     ttsStatus: TtsStatus,
+    voiceState: VoiceState,
     onTtsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
     onVibrationChange: (Boolean) -> Unit,
+    onVideoSoundChange: (Boolean) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit,
     onAutoOffChange: (Int) -> Unit,
     onQuickTimerChange: (Int, Int) -> Unit,
+    onWakeWordChange: (String) -> Unit,
+    onTestVoice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -145,6 +190,13 @@ private fun SettingsContent(
                     checked = settings.vibrationEnabled,
                     onCheckedChange = onVibrationChange,
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                SwitchRow(
+                    title = stringResource(R.string.settings_video_sound),
+                    description = stringResource(R.string.settings_video_sound_desc),
+                    checked = settings.videoSoundEnabled,
+                    onCheckedChange = onVideoSoundChange,
+                )
             }
         }
 
@@ -188,13 +240,22 @@ private fun SettingsContent(
         }
 
         item {
+            WakeWordSettings(
+                settings = settings,
+                voiceState = voiceState,
+                onWakeWordChange = onWakeWordChange,
+                onTestVoice = onTestVoice,
+            )
+        }
+
+        item {
             SettingsCard(title = stringResource(R.string.settings_section_listening)) {
                 AutoOffSelector(
                     value = settings.listeningAutoOffMinutes,
                     onValueChange = onAutoOffChange,
                 )
                 Text(
-                    text = stringResource(R.string.settings_voice_desc),
+                    text = stringResource(R.string.settings_voice_desc, settings.wakeWord),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -286,6 +347,102 @@ private fun SettingsContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WakeWordSettings(
+    settings: AppSettings,
+    voiceState: VoiceState,
+    onWakeWordChange: (String) -> Unit,
+    onTestVoice: () -> Unit,
+) {
+    var custom by remember(settings.wakeWord) { mutableStateOf(settings.wakeWord) }
+
+    SettingsCard(title = stringResource(R.string.settings_section_voice)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_wake_word_current),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = settings.wakeWord,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WakeWordPresets.all.forEach { preset ->
+                    FilterChip(
+                        selected = settings.wakeWord == preset,
+                        onClick = {
+                            custom = preset
+                            onWakeWordChange(preset)
+                        },
+                        label = { Text(preset) },
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = custom,
+                onValueChange = { custom = it.take(WakeWordPresets.MAX_LENGTH) },
+                label = { Text(stringResource(R.string.settings_wake_word_custom)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { onWakeWordChange(custom) },
+                enabled = custom.trim().isNotEmpty() && custom.trim() != settings.wakeWord,
+            ) {
+                Text(stringResource(R.string.settings_wake_word_apply))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Button(
+                    onClick = onTestVoice,
+                    enabled = !voiceState.isModelLoading,
+                ) {
+                    Text(
+                        stringResource(
+                            if (voiceState.isListening) {
+                                R.string.settings_wake_word_stop
+                            } else {
+                                R.string.settings_wake_word_test
+                            },
+                        ),
+                    )
+                }
+                Text(
+                    text = when {
+                        voiceState.isModelLoading -> stringResource(R.string.voice_status_loading)
+                        voiceState.error == VoiceError.PermissionDenied ->
+                            stringResource(R.string.voice_error_permission)
+
+                        voiceState.isListening -> stringResource(R.string.voice_status_listening)
+                        voiceState.lastHeard.isNotBlank() ->
+                            stringResource(R.string.settings_wake_word_heard, voiceState.lastHeard)
+
+                        else -> stringResource(R.string.settings_wake_word_not_tested)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.settings_wake_word_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

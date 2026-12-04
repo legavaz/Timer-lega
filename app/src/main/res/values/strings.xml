@@ -94,6 +94,7 @@
     <string name="action_delete">Удалить</string>
     <string name="action_cancel">Отмена</string>
     <string name="action_back">Назад</string>
+    <string name="action_ok">ОК</string>
 
     <!-- Библиотека -->
     <string name="library_empty">Пока нет программ. Создайте первую.</string>
@@ -110,6 +111,16 @@
     <string name="library_menu_delete">Удалить</string>
     <string name="library_start">Запустить</string>
     <string name="library_total_duration">Длительность %1$s</string>
+    <string name="library_menu_share">Поделиться</string>
+    <string name="library_import">Импорт</string>
+    <string name="library_imported">Программа импортирована</string>
+    <string name="library_replaced">Программа заменена</string>
+    <string name="library_exported">Файл .timerprog сохранён</string>
+    <string name="library_too_large">Превышен лимит 10 МБ</string>
+    <string name="library_import_conflict_title">Программа уже существует</string>
+    <string name="library_import_conflict_text">«%1$s» уже есть в библиотеке. Что сделать?</string>
+    <string name="library_import_replace">Заменить</string>
+    <string name="library_import_keep_both">Оставить обе</string>
 
     <!-- Конструктор -->
     <string name="editor_title_new">Новая программа</string>
@@ -135,6 +146,36 @@
     <string name="error_rounds_range">Допустимо 1–99 раундов</string>
     <string name="error_duplicate_name">Программа с таким названием уже есть</string>
 
+    <!-- Медиа раундов -->
+    <string name="editor_media_title">Медиа раундов</string>
+    <string name="editor_media_empty">Картинки, GIF или видео для раундов</string>
+    <string name="editor_media_summary">Раундов: %1$d · файлов: %2$d</string>
+    <string name="editor_media_add">Добавить</string>
+    <string name="editor_media_edit">Настроить</string>
+    <string name="media_editor_title">Раунды и медиа</string>
+    <string name="media_editor_summary">Раундов: %1$d · файлов: %2$d · %3$s</string>
+    <string name="media_round_title">Раунд %1$d</string>
+    <string name="media_no_media">Нет медиа</string>
+    <string name="media_type_images">Картинки</string>
+    <string name="media_type_gif">GIF</string>
+    <string name="media_type_video">Видео</string>
+    <string name="media_empty_hint">Добавьте картинки для слайд-шоу или один GIF/видео.</string>
+    <string name="media_add_photo">Фото</string>
+    <string name="media_camera">Камера</string>
+    <string name="media_gif_video">GIF/видео</string>
+    <string name="media_interval">Менять каждые, с</string>
+    <string name="media_order_hint">Порядок картинок можно менять стрелками.</string>
+    <string name="media_looped_hint">Зациклено на весь раунд</string>
+    <string name="media_remove">Убрать</string>
+    <string name="media_replace_title">Заменить медиа раунда?</string>
+    <string name="media_replace_text">Медиа раунда %1$d будет заменено.</string>
+    <string name="media_replace_confirm">Заменить</string>
+    <string name="media_error_size">Лимит 10 МБ на программу. Удалите лишние файлы.</string>
+    <string name="media_error_unsupported">Формат не поддерживается. Нужны JPG, PNG, WebP, GIF или MP4.</string>
+    <string name="media_orphan_title">Удалить медиа лишних раундов?</string>
+    <string name="media_orphan_text">Вы уменьшили число раундов. Медиа раундов, которых больше нет, можно удалить.</string>
+    <string name="media_orphan_delete">Удалить</string>
+
     <!-- Настройки -->
     <string name="settings_section_signals">Сигналы</string>
     <string name="settings_tts">Озвучка</string>
@@ -151,7 +192,18 @@
     <string name="settings_quick_timers_desc">Четыре кнопки на главном экране. Значения в секундах.</string>
     <string name="settings_quick_timer_field">Кнопка %1$d, с</string>
     <string name="settings_section_listening">Прослушивание</string>
-    <string name="settings_voice_desc">Команды «Таймер, …» распознаются на устройстве без интернета.</string>
+    <string name="settings_voice_desc">Команды «%1$s, …» распознаются на устройстве без интернета.</string>
+    <string name="settings_section_voice">Голосовое управление</string>
+    <string name="settings_wake_word_current">Слово-обращение</string>
+    <string name="settings_wake_word_custom">Своё слово или фраза</string>
+    <string name="settings_wake_word_apply">Применить</string>
+    <string name="settings_wake_word_test">Проверить</string>
+    <string name="settings_wake_word_stop">Остановить</string>
+    <string name="settings_wake_word_heard">Услышано: %1$s</string>
+    <string name="settings_wake_word_not_tested">Ещё не проверяли</string>
+    <string name="settings_wake_word_hint">Лучше выбирать слово из 2–3 слогов: «Таймер», «Алиса», «Джарвис». Короткие слова вроде «да» или «стоп» распознаются хуже. Слово нужно говорить перед каждой командой.</string>
+    <string name="settings_video_sound">Звук видео</string>
+    <string name="settings_video_sound_desc">Воспроизводить видео в раундах со звуком</string>
     <string name="settings_auto_off">Автовыключение при бездействии</string>
     <string name="settings_auto_off_desc">Если команды не поступают, микрофон отключается</string>
     <string name="settings_auto_off_never">Никогда</string>
@@ -230,11 +282,20 @@
         <item quantity="other">Добавлено %d секунд</item>
     </plurals>
 
+    <!-- Выбор слова-обращения -->
+    <string name="wakeword_title">Как к вам обращаться?</string>
+    <string name="wakeword_subtitle">Это слово нужно говорить перед каждой командой. Например: «Алиса, старт».</string>
+    <string name="wakeword_custom_label">Своё слово или фраза</string>
+    <string name="wakeword_custom_hint">Например: Маркер, таймер</string>
+    <string name="wakeword_hint_title">Какое слово выбрать</string>
+    <string name="wakeword_hint_text">2–3 слога, чёткое и редкое слово. Не подходят «да», «стоп», «эй». Если слово плохо ловится, выберите другое.</string>
+    <string name="wakeword_continue">Продолжить</string>
+
     <!-- Онбординг -->
     <string name="onboarding_title">Добро пожаловать</string>
     <string name="onboarding_subtitle">Интервальный таймер с офлайн-голосовым управлением</string>
     <string name="onboarding_mic_title">Микрофон</string>
-    <string name="onboarding_mic_text">Приложению нужен микрофон, чтобы слышать команды «Таймер, …». Распознавание идёт на устройстве, без интернета.</string>
+    <string name="onboarding_mic_text">Приложению нужен микрофон, чтобы слышать голосовые команды. Распознавание идёт на устройстве, без интернета.</string>
     <string name="onboarding_notifications_title">Уведомления</string>
     <string name="onboarding_notifications_text">Постоянное уведомление показывает фазу и позволяет управлять тренировкой с экрана блокировки.</string>
     <string name="onboarding_battery_title">Батарея</string>

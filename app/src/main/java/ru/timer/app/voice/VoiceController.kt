@@ -63,6 +63,11 @@ class VoiceController(
                 }
             }
         }
+        scope.launch {
+            settings.settings.collectLatest { current ->
+                parser.setWakeWord(current.wakeWord)
+            }
+        }
     }
 
     fun start() {
@@ -119,7 +124,8 @@ class VoiceController(
         wantListening = false
         engine.stop()
         voiceLevel.reset()
-        voiceState.reset()
+        val heard = voiceState.state.value.lastHeard
+        voiceState.update { VoiceState(lastHeard = heard) }
     }
 
     fun release() {
@@ -134,6 +140,9 @@ class VoiceController(
         if (!wantListening) return
 
         val parsed = parser.parse(result.text)
+        if (result.text.isNotBlank()) {
+            voiceState.update { it.copy(lastHeard = result.text) }
+        }
         if (parsed is ParseResult.NoPrefix) {
             Log.d(TAG, "no prefix, ignored: '${result.text}'")
             return
@@ -161,8 +170,9 @@ class VoiceController(
     private fun commandConfidence(result: RecognitionResult): Double {
         val words = result.words
         if (words.isEmpty()) return 1.0
-        val commandWords = if (words.size > 1) words.drop(1) else words
-        return commandWords.map { it.confidence }.average()
+        val skip = parser.wakeWordTokenCount.coerceAtMost(words.size)
+        val commandWords = words.drop(skip)
+        return if (commandWords.isEmpty()) 1.0 else commandWords.map { it.confidence }.average()
     }
 
     private fun feedbackNotHeard() {

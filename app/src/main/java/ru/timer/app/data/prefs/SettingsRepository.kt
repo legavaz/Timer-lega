@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.domain.settings.AsrModel
+import ru.timer.app.domain.settings.WakeWordPresets
 import java.io.IOException
 
 private val Context.timerDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -81,6 +82,23 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[KEY_ONBOARDING_COMPLETED] = value }
     }
 
+    suspend fun setWakeWord(value: String) {
+        val normalized = WakeWordPresets.normalize(value)
+        if (normalized.isBlank()) return
+        dataStore.edit {
+            it[KEY_WAKE_WORD] = normalized
+            it[KEY_WAKE_WORD_CHOSEN] = true
+        }
+    }
+
+    suspend fun setWakeWordChosen(value: Boolean) {
+        dataStore.edit { it[KEY_WAKE_WORD_CHOSEN] = value }
+    }
+
+    suspend fun setVideoSoundEnabled(value: Boolean) {
+        dataStore.edit { it[KEY_VIDEO_SOUND_ENABLED] = value }
+    }
+
     suspend fun setQuickTimer(index: Int, seconds: Int) {
         val key = when (index) {
             0 -> KEY_QUICK_TIMER_1
@@ -112,6 +130,9 @@ class SettingsRepository(context: Context) {
             this[KEY_QUICK_TIMER_3] ?: 300,
             this[KEY_QUICK_TIMER_4] ?: 600,
         ),
+        wakeWord = this[KEY_WAKE_WORD] ?: WakeWordPresets.TIMER,
+        wakeWordChosen = this[KEY_WAKE_WORD_CHOSEN] ?: false,
+        videoSoundEnabled = this[KEY_VIDEO_SOUND_ENABLED] ?: false,
     )
 
     private companion object {
@@ -129,5 +150,8 @@ class SettingsRepository(context: Context) {
         val KEY_QUICK_TIMER_2 = intPreferencesKey("quickTimer2Sec")
         val KEY_QUICK_TIMER_3 = intPreferencesKey("quickTimer3Sec")
         val KEY_QUICK_TIMER_4 = intPreferencesKey("quickTimer4Sec")
+        val KEY_WAKE_WORD = stringPreferencesKey("wakeWord")
+        val KEY_WAKE_WORD_CHOSEN = booleanPreferencesKey("wakeWordChosen")
+        val KEY_VIDEO_SOUND_ENABLED = booleanPreferencesKey("videoSoundEnabled")
     }
 }

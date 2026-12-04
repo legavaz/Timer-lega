@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,10 +25,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,32 +62,35 @@ fun EditorScreen(
         },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showMediaEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.saved) {
         if (state.saved) onSaved()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
+        if (!showMediaEditor) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        if (state.isEditing) R.string.editor_title_edit
+                        else R.string.editor_title_new,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Text(
-                text = stringResource(
-                    if (state.isEditing) R.string.editor_title_edit
-                    else R.string.editor_title_new,
-                ),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
         }
 
         when {
@@ -112,17 +119,55 @@ fun EditorScreen(
             }
 
             else -> {
-                EditorForm(
-                    state = state,
-                    onNameChange = viewModel::setName,
-                    onPrepareChange = viewModel::setPrepareSec,
-                    onWorkChange = viewModel::setWorkSec,
-                    onRestChange = viewModel::setRestSec,
-                    onRoundsChange = viewModel::setRounds,
-                    onSave = viewModel::save,
-                )
+                if (showMediaEditor) {
+                    MediaEditorScreen(
+                        state = state,
+                        onBack = { showMediaEditor = false },
+                        onAddImages = viewModel::addImages,
+                        onAddVideo = viewModel::addVideo,
+                        onCameraFile = viewModel::addCameraFile,
+                        onRemoveFile = viewModel::removeMediaFile,
+                        onIntervalChange = viewModel::setMediaInterval,
+                        onClearRound = viewModel::clearRoundMedia,
+                        onDismissError = viewModel::dismissMediaError,
+                    )
+                } else {
+                    EditorForm(
+                        state = state,
+                        onNameChange = viewModel::setName,
+                        onPrepareChange = viewModel::setPrepareSec,
+                        onWorkChange = viewModel::setWorkSec,
+                        onRestChange = viewModel::setRestSec,
+                        onRoundsChange = viewModel::setRounds,
+                        onSave = { viewModel.save() },
+                        onOpenMedia = { showMediaEditor = true },
+                    )
+                }
             }
         }
+    }
+
+    if (state.orphanMediaPrompt) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissOrphanPrompt,
+            title = { Text(stringResource(R.string.media_orphan_title)) },
+            text = { Text(stringResource(R.string.media_orphan_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissOrphanPrompt()
+                        viewModel.save(dropOrphanMedia = true)
+                    },
+                ) {
+                    Text(stringResource(R.string.media_orphan_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissOrphanPrompt) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -135,6 +180,7 @@ private fun EditorForm(
     onRestChange: (Int) -> Unit,
     onRoundsChange: (Int) -> Unit,
     onSave: () -> Unit,
+    onOpenMedia: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -206,6 +252,53 @@ private fun EditorForm(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(18.dp),
             )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_media_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = if (state.mediaFileCount == 0) {
+                        stringResource(R.string.editor_media_empty)
+                    } else {
+                        stringResource(
+                            R.string.editor_media_summary,
+                            state.mediaRoundCount,
+                            state.mediaFileCount,
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onOpenMedia,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.mediaFileCount == 0) {
+                                R.string.editor_media_add
+                            } else {
+                                R.string.editor_media_edit
+                            },
+                        ),
+                    )
+                }
+            }
         }
 
         if (state.saveFailed) {

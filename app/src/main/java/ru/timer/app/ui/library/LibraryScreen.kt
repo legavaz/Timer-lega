@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -68,6 +71,26 @@ fun LibraryScreen(
         factory = remember(container) { AppViewModelFactory(container) },
     )
     val programs by viewModel.programs.collectAsStateWithLifecycle()
+    val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
+    val isWorking by viewModel.isWorking.collectAsStateWithLifecycle()
+
+    var exportTarget by remember { mutableStateOf<WorkoutProgram?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+        onResult = { uri ->
+            val target = exportTarget
+            exportTarget = null
+            if (uri != null && target != null) {
+                viewModel.export(target.id, uri)
+            }
+        },
+    )
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) viewModel.import(uri)
+        },
+    )
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -89,13 +112,25 @@ fun LibraryScreen(
     val duplicatedText = stringResource(R.string.library_duplicated)
     val deletedText = stringResource(R.string.library_deleted)
     val failedText = stringResource(R.string.library_action_failed)
+    val importedText = stringResource(R.string.library_imported)
+    val replacedText = stringResource(R.string.library_replaced)
+    val exportedText = stringResource(R.string.library_exported)
+    val tooLargeText = stringResource(R.string.library_too_large)
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             val text = when (message) {
                 LibraryMessage.Duplicated -> duplicatedText
                 LibraryMessage.Deleted -> deletedText
-                LibraryMessage.DuplicateFailed, LibraryMessage.DeleteFailed -> failedText
+                LibraryMessage.Imported -> importedText
+                LibraryMessage.Replaced -> replacedText
+                LibraryMessage.Exported -> exportedText
+                LibraryMessage.TooLarge -> tooLargeText
+                LibraryMessage.DuplicateFailed,
+                LibraryMessage.DeleteFailed,
+                LibraryMessage.ImportFailed,
+                LibraryMessage.ExportFailed,
+                -> failedText
             }
             snackbarHostState.showSnackbar(text)
         }
@@ -110,16 +145,33 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.screen_library_title),
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.library_count, programs.size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.screen_library_title),
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.library_count, programs.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isWorking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    TextButton(
+                        onClick = { importLauncher.launch(arrayOf("*/*")) },
+                        enabled = !isWorking,
+                    ) {
+                        Text(stringResource(R.string.library_import))
+                    }
+                }
             }
 
             if (programs.isEmpty()) {
@@ -143,6 +195,10 @@ fun LibraryScreen(
                     },
                     onEdit = { onEditProgram(program.id) },
                     onDuplicate = { viewModel.duplicate(program.id) },
+                    onShare = {
+                        exportTarget = program
+                        exportLauncher.launch("${safeFileName(program.name)}.timerprog")
+                    },
                     onDelete = { deleteTarget = program },
                 )
             }
@@ -187,7 +243,38 @@ fun LibraryScreen(
             },
         )
     }
+
+    pendingImport?.let { imported ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelImport,
+            title = { Text(stringResource(R.string.library_import_conflict_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.library_import_conflict_text,
+                        imported.name,
+                    ),
+                )
+            },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { viewModel.resolveImport(true) }) {
+                        Text(stringResource(R.string.library_import_replace))
+                    }
+                    TextButton(onClick = { viewModel.resolveImport(false) }) {
+                        Text(stringResource(R.string.library_import_keep_both))
+                    }
+                    TextButton(onClick = viewModel::cancelImport) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            },
+        )
+    }
 }
+
+private fun safeFileName(name: String): String =
+    name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "program" }
 
 @Composable
 private fun ProgramCard(
@@ -195,6 +282,7 @@ private fun ProgramCard(
     onStart: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -253,6 +341,13 @@ private fun ProgramCard(
                             onClick = {
                                 menuExpanded = false
                                 onDuplicate()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_share)) },
+                            onClick = {
+                                menuExpanded = false
+                                onShare()
                             },
                         )
                         DropdownMenuItem(

@@ -56,6 +56,7 @@ import ru.timer.app.ui.library.LibraryScreen
 import ru.timer.app.ui.onboarding.OnboardingScreen
 import ru.timer.app.ui.settings.SettingsScreen
 import ru.timer.app.ui.timer.TimerScreen
+import ru.timer.app.ui.wakeword.WakeWordScreen
 
 private data class TopLevelDestination(
     val route: String,
@@ -91,7 +92,11 @@ fun TimerApp() {
     // Стартовый экран фиксируется один раз: онбординг показывается только
     // при первом запуске, дальше навигация идёт по действиям пользователя.
     val startDestination = remember {
-        if (currentSettings.onboardingCompleted) Routes.TIMER else Routes.ONBOARDING
+        when {
+            !currentSettings.wakeWordChosen -> Routes.WAKE_WORD
+            !currentSettings.onboardingCompleted -> Routes.ONBOARDING
+            else -> Routes.TIMER
+        }
     }
     TimerNavHost(startDestination = startDestination)
 }
@@ -167,6 +172,15 @@ private fun TimerNavHost(startDestination: String) {
                     onDone = {
                         navController.navigate(Routes.TIMER) {
                             popUpTo(Routes.ONBOARDING) { inclusive = true }
+                        }
+                    },
+                )
+            }
+            composable(Routes.WAKE_WORD) {
+                WakeWordScreen(
+                    onDone = {
+                        navController.navigate(Routes.ONBOARDING) {
+                            popUpTo(Routes.WAKE_WORD) { inclusive = true }
                         }
                     },
                 )

@@ -20,6 +20,7 @@ data class WorkoutProgramEntity(
     val rounds: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val mediaJson: String = "[]",
 ) {
     fun toDomain(): WorkoutProgram = WorkoutProgram(
         id = id,
@@ -28,6 +29,7 @@ data class WorkoutProgramEntity(
         workSec = workSec,
         restSec = restSec,
         rounds = rounds,
+        mediaByRound = RoundMediaCodec.decode(mediaJson),
     )
 
     companion object {
@@ -45,6 +47,7 @@ data class WorkoutProgramEntity(
             rounds = program.rounds,
             createdAt = createdAt,
             updatedAt = updatedAt,
+            mediaJson = RoundMediaCodec.encode(program.mediaByRound),
         )
     }
 }

@@ -53,8 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.timer.app.App
 import ru.timer.app.R
+import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.settings.AppSettings
+import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.domain.timer.formatMmSs
 import ru.timer.app.ui.AppViewModelFactory
@@ -62,6 +64,7 @@ import ru.timer.app.ui.theme.TimerTheme
 import ru.timer.app.ui.util.findActivity
 import ru.timer.app.voice.VoiceError
 import ru.timer.app.voice.VoiceState
+import java.io.File
 
 @Composable
 fun TimerScreen(modifier: Modifier = Modifier) {
@@ -119,6 +122,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
         voiceLevel = voiceLevel,
         ttsSpeaking = ttsSpeaking,
         quickTimers = settings.quickTimersSec,
+        videoSoundEnabled = settings.videoSoundEnabled,
         onStartQuick = { seconds ->
             requestNotificationsIfNeeded()
             viewModel.startQuickTimer(seconds)
@@ -219,6 +223,7 @@ private fun TimerContent(
     voiceLevel: Float,
     ttsSpeaking: Boolean,
     quickTimers: List<Int>,
+    videoSoundEnabled: Boolean,
     onStartQuick: (Int) -> Unit,
     onStart: () -> Unit,
     onTogglePause: () -> Unit,
@@ -264,7 +269,68 @@ private fun TimerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        CircularTimer(state = state)
+        val roundMedia = if (!state.isQuickTimer && state.phase == TimerPhase.Work) {
+            selectedProgram?.mediaForRound(state.round)
+        } else {
+            null
+        }
+        val mediaName = roundMedia?.let { media ->
+            if (media.type == RoundMediaType.Images) {
+                val elapsed = ((selectedProgram?.workSec ?: 0) - state.remainingSeconds)
+                    .coerceAtLeast(0)
+                media.files.getOrNull(media.imageIndexAt(elapsed))
+            } else {
+                media.files.firstOrNull()
+            }
+        }
+        val mediaFile = mediaName?.let { File(context.filesDir, "programs/media/$it") }
+
+        if (roundMedia != null) {
+            Text(
+                text = formatMmSs(state.remainingSeconds),
+                style = MaterialTheme.typography.displayMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+
+        CircularTimer(
+            state = state,
+            mediaFile = mediaFile,
+            mediaType = roundMedia?.type,
+            mediaPaused = state.isPaused,
+            mediaSoundEnabled = videoSoundEnabled,
+            showText = roundMedia == null,
+        )
+
+        if (roundMedia != null) {
+            Text(
+                text = stringResource(
+                    when (state.phase) {
+                        TimerPhase.Work -> R.string.timer_phase_work
+                        TimerPhase.Rest -> R.string.timer_phase_rest
+                        TimerPhase.Prepare -> R.string.timer_phase_prepare
+                        TimerPhase.Finished -> R.string.timer_phase_finished
+                        TimerPhase.Idle -> R.string.timer_phase_idle
+                    },
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (state.totalRounds > 1) {
+                Text(
+                    text = stringResource(
+                        R.string.timer_round,
+                        state.round.coerceAtLeast(1),
+                        state.totalRounds,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         if (state.isActive && state.totalRounds > 1) {
             Text(
@@ -386,9 +452,10 @@ private fun TimerContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.voice_title),
-                    style = MaterialTheme.typography.titleMedium,
+                MicIndicator(
+                    active = voiceState.isListening,
+                    loading = voiceState.isModelLoading,
+                    contentDescription = stringResource(R.string.voice_title),
                 )
                 if (voiceStatus.isNotBlank()) {
                     Text(
@@ -526,6 +593,7 @@ private fun TimerContentPreview() {
             voiceLevel = 0f,
             ttsSpeaking = false,
             quickTimers = listOf(30, 60, 300, 600),
+            videoSoundEnabled = false,
             onStartQuick = {},
             onStart = {},
             onTogglePause = {},

@@ -2,8 +2,10 @@ package ru.timer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import ru.timer.app.data.db.RoundMediaCodec
 import ru.timer.app.data.db.WorkoutProgramDao
 import ru.timer.app.data.db.WorkoutProgramEntity
+import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.domain.model.ProgramValidationError
 import ru.timer.app.domain.model.ProgramValidator
 import ru.timer.app.domain.model.WorkoutProgram
@@ -17,6 +19,7 @@ sealed interface ProgramSaveResult {
 
 class ProgramRepository(
     private val dao: WorkoutProgramDao,
+    private val mediaStorage: MediaStorage? = null,
     private val currentTimeMs: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -57,6 +60,9 @@ class ProgramRepository(
         }
 
         val existing = dao.getById(program.id) ?: return ProgramSaveResult.NotFound
+        val oldFiles = RoundMediaCodec.decode(existing.mediaJson)
+            .flatMap { it.files }
+            .toSet()
         dao.update(
             WorkoutProgramEntity.fromDomain(
                 program = program,
@@ -64,6 +70,8 @@ class ProgramRepository(
                 updatedAt = now,
             ),
         )
+        val newFiles = program.mediaByRound.flatMap { it.files }.toSet()
+        deleteUnreferenced(oldFiles - newFiles)
         return ProgramSaveResult.Success(program.id)
     }
 
@@ -77,7 +85,28 @@ class ProgramRepository(
     }
 
     suspend fun delete(id: Long) {
+        val files = dao.getById(id)?.let { entity ->
+            RoundMediaCodec.decode(entity.mediaJson).flatMap { it.files }.toSet()
+        }.orEmpty()
         dao.deleteById(id)
+        deleteUnreferenced(files)
+    }
+
+    /** Заменяет существующую программу импортированной. */
+    suspend fun replace(id: Long, program: WorkoutProgram): ProgramSaveResult {
+        delete(id)
+        return save(program.copy(id = 0L))
+    }
+
+    /** Уникальное имя для «оставить обе» при импорте. */
+    suspend fun uniqueName(baseName: String): String = uniqueCopyName(baseName)
+
+    private suspend fun deleteUnreferenced(candidates: Set<String>) {
+        if (candidates.isEmpty() || mediaStorage == null) return
+        val referenced = dao.getAll()
+            .flatMap { entity -> RoundMediaCodec.decode(entity.mediaJson).flatMap { it.files } }
+            .toSet()
+        mediaStorage.delete(candidates - referenced)
     }
 
     private suspend fun uniqueCopyName(baseName: String): String {

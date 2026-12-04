@@ -27,16 +27,19 @@ class AppViewModelFactory(
                 repository = container.programRepository,
                 controller = container.workoutController,
                 settingsRepository = container.settingsRepository,
+                packageManager = container.programPackageManager,
             )
 
             modelClass.isAssignableFrom(EditorViewModel::class.java) -> EditorViewModel(
                 programId = editorProgramId,
                 repository = container.programRepository,
+                mediaStorage = container.mediaStorage,
             )
 
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(
                 settingsRepository = container.settingsRepository,
                 controller = container.workoutController,
+                voiceControl = container.voiceControl,
             )
 
             else -> error("Unknown ViewModel class: ${modelClass.name}")

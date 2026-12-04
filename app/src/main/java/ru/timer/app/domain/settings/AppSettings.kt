@@ -19,6 +19,9 @@ data class AppSettings(
     val fullModelDownloaded: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val quickTimersSec: List<Int> = listOf(30, 60, 300, 600),
+    val wakeWord: String = WakeWordPresets.TIMER,
+    val wakeWordChosen: Boolean = false,
+    val videoSoundEnabled: Boolean = false,
 ) {
     fun toSignalSettings(): SignalSettings = SignalSettings(
         ttsEnabled = ttsEnabled,
