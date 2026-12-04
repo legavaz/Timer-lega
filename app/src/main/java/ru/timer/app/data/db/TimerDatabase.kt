@@ -50,8 +50,8 @@ abstract class TimerDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO workout_programs
-                        (name, nameKey, prepareSec, workSec, restSec, rounds, createdAt, updatedAt)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (name, nameKey, prepareSec, workSec, restSec, rounds, createdAt, updatedAt, mediaJson)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
                     arrayOf<Any?>(
                         program.name,
@@ -62,6 +62,7 @@ abstract class TimerDatabase : RoomDatabase() {
                         program.rounds,
                         createdAt,
                         createdAt,
+                        "[]",
                     ),
                 )
             }

@@ -1,5 +1,6 @@
 package ru.timer.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -20,6 +21,7 @@ data class WorkoutProgramEntity(
     val rounds: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "[]")
     val mediaJson: String = "[]",
 ) {
     fun toDomain(): WorkoutProgram = WorkoutProgram(
