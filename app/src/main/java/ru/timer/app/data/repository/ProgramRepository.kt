@@ -34,6 +34,25 @@ class ProgramRepository(
     suspend fun getAllPrograms(): List<WorkoutProgram> =
         dao.getAll().map(WorkoutProgramEntity::toDomain)
 
+    suspend fun getUnoptimizedMediaPrograms(): List<WorkoutProgram> =
+        dao.getUnoptimizedMedia().map(WorkoutProgramEntity::toDomain)
+
+    suspend fun updateOptimizedMedia(id: Long, media: List<ru.timer.app.domain.model.RoundMedia>) {
+        dao.updateMedia(
+            id = id,
+            mediaJson = RoundMediaCodec.encode(media),
+            optimized = true,
+        )
+    }
+
+    suspend fun deleteMediaIfUnreferenced(name: String) {
+        if (mediaStorage == null) return
+        val referenced = dao.getAll().any { entity ->
+            RoundMediaCodec.decode(entity.mediaJson).any { media -> name in media.files }
+        }
+        if (!referenced) mediaStorage.delete(listOf(name))
+    }
+
     suspend fun findByName(name: String): WorkoutProgram? =
         dao.findByNameKey(normalizeProgramNameKey(name))?.toDomain()
 

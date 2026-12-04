@@ -121,6 +121,9 @@
     <string name="library_import_conflict_text">«%1$s» уже есть в библиотеке. Что сделать?</string>
     <string name="library_import_replace">Заменить</string>
     <string name="library_import_keep_both">Оставить обе</string>
+    <string name="library_share_chooser">Поделиться программой</string>
+    <string name="library_optimizing">Оптимизация картинок: %1$d из %2$d</string>
+    <string name="library_optimized">Картинки оптимизированы</string>
 
     <!-- Конструктор -->
     <string name="editor_title_new">Новая программа</string>

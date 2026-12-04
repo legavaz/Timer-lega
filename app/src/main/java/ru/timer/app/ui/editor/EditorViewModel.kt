@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.timer.app.data.media.MediaOptimizer
 import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
@@ -40,6 +41,7 @@ data class EditorUiState(
     val saveFailed: Boolean = false,
     val saved: Boolean = false,
     val mediaByRound: List<RoundMedia> = emptyList(),
+    val mediaOptimized: Boolean = true,
     val mediaBusy: Boolean = false,
     val mediaError: MediaEditError? = null,
     val orphanMediaPrompt: Boolean = false,
@@ -64,6 +66,7 @@ class EditorViewModel(
     private val programId: Long,
     private val repository: ProgramRepository,
     private val mediaStorage: MediaStorage,
+    private val mediaOptimizer: MediaOptimizer,
 ) : ViewModel() {
 
     private val effectiveProgramId = programId.coerceAtLeast(0L)
@@ -93,6 +96,7 @@ class EditorViewModel(
                             restSec = program.restSec,
                             rounds = program.rounds,
                             mediaByRound = program.mediaByRound,
+                            mediaOptimized = program.mediaOptimized,
                         )
                     }
                 }
@@ -161,6 +165,7 @@ class EditorViewModel(
                 }
                 state.copy(
                     mediaBusy = false,
+                    mediaOptimized = false,
                     mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
                 )
             }
@@ -195,6 +200,7 @@ class EditorViewModel(
                 )
                 state.copy(
                     mediaBusy = false,
+                    mediaOptimized = false,
                     mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
                 )
             }
@@ -227,6 +233,7 @@ class EditorViewModel(
             }
             state.copy(
                 mediaByRound = state.mediaByRound.filterNot { it.round == round } + updated,
+                mediaOptimized = false,
                 mediaError = null,
             )
         }
@@ -289,6 +296,7 @@ class EditorViewModel(
             mediaByRound = current.mediaByRound.filter {
                 it.round in 1..current.rounds && it.files.isNotEmpty()
             },
+            mediaOptimized = current.mediaOptimized || current.mediaFileCount == 0,
         )
 
         val validation = ProgramValidator.validate(program)
@@ -300,8 +308,13 @@ class EditorViewModel(
         _state.update { it.copy(isSaving = true, saveFailed = false, saved = false) }
         viewModelScope.launch {
             when (val result = repository.save(program)) {
-                is ProgramSaveResult.Success -> _state.update {
-                    it.copy(isSaving = false, programId = result.id, saved = true)
+                is ProgramSaveResult.Success -> {
+                    if (program.mediaByRound.any { it.files.isNotEmpty() }) {
+                        runCatching { mediaOptimizer.optimizeProgram(result.id) }
+                    }
+                    _state.update {
+                        it.copy(isSaving = false, programId = result.id, saved = true)
+                    }
                 }
 
                 is ProgramSaveResult.Invalid -> {

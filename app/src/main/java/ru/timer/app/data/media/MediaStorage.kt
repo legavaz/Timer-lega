@@ -1,10 +1,16 @@
 package ru.timer.app.data.media
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -146,7 +152,154 @@ class MediaStorage(context: Context) {
         return true
     }
 
+    /**
+     * Уменьшает статичную картинку до 1024 px по длинной стороне,
+     * перекодирует без EXIF и старается уложиться в [MAX_IMAGE_BYTES].
+     * GIF/видео не трогает. Возвращает новое имя файла (может совпадать).
+     */
+    fun optimizeImage(name: String): String? {
+        val source = file(name)
+        if (!source.isFile) return null
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension !in STATIC_IMAGE_EXTENSIONS) return null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (bounds.outWidth / sample > MAX_DECODE_SIDE ||
+            bounds.outHeight / sample > MAX_DECODE_SIDE
+        ) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(
+            source.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return null
+
+        val oriented = applyOrientation(source, decoded)
+        val scaled = scaleToMaxSide(oriented, MAX_IMAGE_SIDE)
+
+        val outputExtension = when (extension) {
+            "png", "webp" -> "webp"
+            else -> "jpg"
+        }
+        val baseName = name.substringBeforeLast('.', name)
+        var targetName = if (outputExtension == extension) name else "$baseName.$outputExtension"
+        if (targetName != name && file(targetName).exists()) {
+            targetName = "${baseName}_opt.$outputExtension"
+        }
+
+        val format = if (outputExtension == "webp") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+        } else {
+            Bitmap.CompressFormat.JPEG
+        }
+
+        val temp = File(root, "tmp_${UUID.randomUUID()}.$outputExtension")
+        val compressed = compressToLimit(scaled, temp, format) ?: run {
+            temp.delete()
+            return null
+        }
+        if (!compressed) {
+            temp.delete()
+            return null
+        }
+
+        val target = file(targetName)
+        if (targetName == name) {
+            val backup = File(root, "old_${UUID.randomUUID()}.$extension")
+            if (source.renameTo(backup)) {
+                if (!temp.renameTo(target)) {
+                    backup.renameTo(source)
+                    temp.delete()
+                    return null
+                }
+                backup.delete()
+            } else {
+                temp.delete()
+                return null
+            }
+        } else if (!temp.renameTo(target)) {
+            temp.delete()
+            return null
+        }
+
+        return targetName
+    }
+
+    private fun applyOrientation(source: File, bitmap: Bitmap): Bitmap {
+        val orientation = runCatching {
+            ExifInterface(source.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                .also { if (it !== bitmap) bitmap.recycle() }
+        }.getOrDefault(bitmap)
+    }
+
+    private fun scaleToMaxSide(bitmap: Bitmap, maxSide: Int): Bitmap {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= maxSide) return bitmap
+        val ratio = maxSide.toFloat() / longest
+        val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+        val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+            .also { if (it !== bitmap) bitmap.recycle() }
+    }
+
+    private fun compressToLimit(
+        bitmap: Bitmap,
+        target: File,
+        format: Bitmap.CompressFormat,
+    ): Boolean? {
+        var current = bitmap
+        repeat(3) { pass ->
+            var quality = 82
+            while (quality >= 42) {
+                FileOutputStream(target).use { output ->
+                    if (!current.compress(format, quality, output)) return null
+                }
+                if (target.length() <= MAX_IMAGE_BYTES) return true
+                quality -= 10
+            }
+            if (pass < 2) {
+                val next = Bitmap.createScaledBitmap(
+                    current,
+                    (current.width * 0.85f).toInt().coerceAtLeast(1),
+                    (current.height * 0.85f).toInt().coerceAtLeast(1),
+                    true,
+                )
+                if (next !== current) current.recycle()
+                current = next
+            }
+        }
+        return target.length() <= MAX_IMAGE_BYTES
+    }
+
     companion object {
+        const val MAX_IMAGE_SIDE = 1024
+        const val MAX_IMAGE_BYTES = 350L * 1024L
+        private const val MAX_DECODE_SIDE = 2048
+        private val STATIC_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
         const val MAX_PROGRAM_BYTES = 10L * 1024L * 1024L
         const val MAX_FILE_BYTES = MAX_PROGRAM_BYTES
         private const val MEDIA_DIR = "programs/media"

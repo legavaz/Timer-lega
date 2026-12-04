@@ -7,6 +7,7 @@ import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.db.TimerDatabase
 import ru.timer.app.data.exchange.ProgramPackageManager
+import ru.timer.app.data.media.MediaOptimizer
 import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.data.prefs.SettingsRepository
 import ru.timer.app.data.repository.ProgramRepository
@@ -40,6 +41,10 @@ class AppContainer(context: Context) {
 
     val programPackageManager: ProgramPackageManager by lazy {
         ProgramPackageManager(appContext, mediaStorage)
+    }
+
+    val mediaOptimizer: MediaOptimizer by lazy {
+        MediaOptimizer(programRepository, mediaStorage)
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }

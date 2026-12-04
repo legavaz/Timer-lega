@@ -28,12 +28,14 @@ class AppViewModelFactory(
                 controller = container.workoutController,
                 settingsRepository = container.settingsRepository,
                 packageManager = container.programPackageManager,
+                mediaOptimizer = container.mediaOptimizer,
             )
 
             modelClass.isAssignableFrom(EditorViewModel::class.java) -> EditorViewModel(
                 programId = editorProgramId,
                 repository = container.programRepository,
                 mediaStorage = container.mediaStorage,
+                mediaOptimizer = container.mediaOptimizer,
             )
 
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(

@@ -11,7 +11,7 @@ import ru.timer.app.domain.model.normalizeProgramNameKey
 
 @Database(
     entities = [WorkoutProgramEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class TimerDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class TimerDatabase : RoomDatabase() {
             context.applicationContext,
             TimerDatabase::class.java,
             DB_NAME,
-        ).addMigrations(MIGRATION_1_2).addCallback(
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(
             object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
@@ -42,6 +42,14 @@ abstract class TimerDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE workout_programs ADD COLUMN mediaOptimized INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         /** Пресеты вставляются один раз — при создании базы. */
         private fun seedPresets(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
@@ -50,8 +58,8 @@ abstract class TimerDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO workout_programs
-                        (name, nameKey, prepareSec, workSec, restSec, rounds, createdAt, updatedAt, mediaJson)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (name, nameKey, prepareSec, workSec, restSec, rounds, createdAt, updatedAt, mediaJson, mediaOptimized)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
                     arrayOf<Any?>(
                         program.name,
@@ -63,6 +71,7 @@ abstract class TimerDatabase : RoomDatabase() {
                         createdAt,
                         createdAt,
                         "[]",
+                        0,
                     ),
                 )
             }

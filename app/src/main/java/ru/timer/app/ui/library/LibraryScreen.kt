@@ -1,6 +1,8 @@
 package ru.timer.app.ui.library
 
 import android.Manifest
+import android.content.ClipData
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +35,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,18 +76,7 @@ fun LibraryScreen(
     val programs by viewModel.programs.collectAsStateWithLifecycle()
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val isWorking by viewModel.isWorking.collectAsStateWithLifecycle()
-
-    var exportTarget by remember { mutableStateOf<WorkoutProgram?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
-        onResult = { uri ->
-            val target = exportTarget
-            exportTarget = null
-            if (uri != null && target != null) {
-                viewModel.export(target.id, uri)
-            }
-        },
-    )
+    val optimization by container.mediaOptimizer.state.collectAsStateWithLifecycle()
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
@@ -117,6 +109,20 @@ fun LibraryScreen(
     val exportedText = stringResource(R.string.library_exported)
     val tooLargeText = stringResource(R.string.library_too_large)
 
+    LaunchedEffect(viewModel, context) {
+        viewModel.shareRequests.collect { shared ->
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_STREAM, shared.uri)
+                clipData = ClipData.newRawUri("timerprog", shared.uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(send, context.getString(R.string.library_share_chooser)),
+            )
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             val text = when (message) {
@@ -137,6 +143,15 @@ fun LibraryScreen(
     }
 
     var deleteTarget by remember { mutableStateOf<WorkoutProgram?>(null) }
+    var wasOptimizing by remember { mutableStateOf(false) }
+    val optimizedText = stringResource(R.string.library_optimized)
+
+    LaunchedEffect(optimization.isRunning, optimization.totalFiles) {
+        if (wasOptimizing && !optimization.isRunning && optimization.totalFiles > 0) {
+            snackbarHostState.showSnackbar(optimizedText)
+        }
+        wasOptimizing = optimization.isRunning
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -174,6 +189,38 @@ fun LibraryScreen(
                 }
             }
 
+            if (optimization.isRunning) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.library_optimizing,
+                                    optimization.doneFiles,
+                                    optimization.totalFiles,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            val progress = if (optimization.totalFiles > 0) {
+                                optimization.doneFiles.toFloat() / optimization.totalFiles
+                            } else {
+                                0f
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (programs.isEmpty()) {
                 item {
                     Text(
@@ -195,10 +242,7 @@ fun LibraryScreen(
                     },
                     onEdit = { onEditProgram(program.id) },
                     onDuplicate = { viewModel.duplicate(program.id) },
-                    onShare = {
-                        exportTarget = program
-                        exportLauncher.launch("${safeFileName(program.name)}.timerprog")
-                    },
+                    onShare = { viewModel.share(program.id) },
                     onDelete = { deleteTarget = program },
                 )
             }
@@ -272,9 +316,6 @@ fun LibraryScreen(
         )
     }
 }
-
-private fun safeFileName(name: String): String =
-    name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "program" }
 
 @Composable
 private fun ProgramCard(

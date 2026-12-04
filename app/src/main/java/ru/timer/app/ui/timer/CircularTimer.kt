@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.timer.app.R
@@ -46,6 +47,8 @@ fun CircularTimer(
     mediaPaused: Boolean = false,
     mediaSoundEnabled: Boolean = false,
     showText: Boolean = true,
+    widthFraction: Float = 0.72f,
+    maxSize: Dp = 320.dp,
 ) {
     val targetProgress = if (state.phaseDurationMs > 0L) {
         (1f - state.remainingMs.toFloat() / state.phaseDurationMs.toFloat()).coerceIn(0f, 1f)
@@ -68,8 +71,8 @@ fun CircularTimer(
 
     Box(
         modifier = modifier
-            .fillMaxWidth(0.72f)
-            .widthIn(max = 320.dp)
+            .widthIn(max = maxSize)
+            .fillMaxWidth(widthFraction)
             .aspectRatio(1f),
         contentAlignment = Alignment.Center,
     ) {

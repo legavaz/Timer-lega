@@ -35,6 +35,15 @@ class ProgramRepositoryTest {
         override suspend fun getAll(): List<WorkoutProgramEntity> =
             state.value.sortedBy { it.id }
 
+        override suspend fun getUnoptimizedMedia(): List<WorkoutProgramEntity> =
+            state.value.filter { !it.mediaOptimized && it.mediaJson != "[]" }
+
+        override suspend fun updateMedia(id: Long, mediaJson: String, optimized: Boolean) {
+            state.value = state.value.map {
+                if (it.id == id) it.copy(mediaJson = mediaJson, mediaOptimized = optimized) else it
+            }
+        }
+
         override suspend fun insert(entity: WorkoutProgramEntity): Long {
             val id = nextId++
             state.value = state.value + entity.copy(id = id)

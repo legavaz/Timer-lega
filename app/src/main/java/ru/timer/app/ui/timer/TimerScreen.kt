@@ -4,16 +4,20 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -165,6 +171,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
                 }
             }
         },
+        landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
         modifier = modifier,
     )
 
@@ -232,8 +239,30 @@ private fun TimerContent(
     onAdd15: () -> Unit,
     onAddRound: () -> Unit,
     onVoiceToggle: (Boolean) -> Unit,
+    landscape: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (landscape) {
+        TimerLandscapeContent(
+            state = state,
+            selectedProgram = selectedProgram,
+            voiceState = voiceState,
+            voiceLevel = voiceLevel,
+            ttsSpeaking = ttsSpeaking,
+            quickTimers = quickTimers,
+            videoSoundEnabled = videoSoundEnabled,
+            onStartQuick = onStartQuick,
+            onStart = onStart,
+            onTogglePause = onTogglePause,
+            onSkip = onSkip,
+            onStop = onStop,
+            onAdd15 = onAdd15,
+            onAddRound = onAddRound,
+            onVoiceToggle = onVoiceToggle,
+            modifier = modifier,
+        )
+        return
+    }
     val startLabel = when {
         state.isRunning && state.isPaused -> stringResource(R.string.action_resume)
         state.isRunning -> stringResource(R.string.action_pause)
@@ -526,6 +555,293 @@ private fun TimerContent(
 }
 
 @Composable
+private fun TimerLandscapeContent(
+    state: TimerState,
+    selectedProgram: WorkoutProgram?,
+    voiceState: VoiceState,
+    voiceLevel: Float,
+    ttsSpeaking: Boolean,
+    quickTimers: List<Int>,
+    videoSoundEnabled: Boolean,
+    onStartQuick: (Int) -> Unit,
+    onStart: () -> Unit,
+    onTogglePause: () -> Unit,
+    onSkip: () -> Unit,
+    onStop: () -> Unit,
+    onAdd15: () -> Unit,
+    onAddRound: () -> Unit,
+    onVoiceToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val trainingName = when {
+        state.isQuickTimer -> stringResource(R.string.timer_quick_title)
+        state.programName.isNotBlank() -> state.programName
+        selectedProgram != null -> selectedProgram.name
+        else -> stringResource(R.string.timer_quick_title)
+    }
+    val media = currentMediaFile(context, selectedProgram, state)
+    val startLabel = when {
+        state.isRunning && state.isPaused -> stringResource(R.string.action_resume)
+        state.isRunning -> stringResource(R.string.action_pause)
+        else -> stringResource(R.string.action_start)
+    }
+    val voiceStatus = voiceStatusText(voiceState, ttsSpeaking)
+
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (media != null) {
+                RoundMediaView(
+                    file = media.first,
+                    type = media.second,
+                    paused = state.isPaused,
+                    soundEnabled = videoSoundEnabled,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                CircularTimer(
+                    state = state,
+                    modifier = Modifier.padding(12.dp),
+                    widthFraction = 0.92f,
+                    maxSize = 300.dp,
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = trainingName,
+                style = MaterialTheme.typography.titleLarge,
+                color = if (state.phase != TimerPhase.Idle) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (media != null) {
+                Spacer(Modifier.height(4.dp))
+                CircularTimer(
+                    state = state,
+                    widthFraction = 0.94f,
+                    maxSize = 120.dp,
+                )
+            }
+
+            if (state.isActive && state.totalRounds > 1) {
+                Text(
+                    text = stringResource(
+                        R.string.timer_total_left,
+                        formatMmSs(state.totalRemainingSeconds),
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = {
+                        if (state.isRunning) onTogglePause() else onStart()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                ) {
+                    Text(startLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onSkip,
+                    enabled = state.isRunning,
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Text(stringResource(R.string.action_skip), maxLines = 1)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onAdd15,
+                    enabled = state.isRunning,
+                    modifier = Modifier.weight(0.9f),
+                ) {
+                    Text(stringResource(R.string.action_add_15), maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAddRound,
+                    enabled = state.isRunning,
+                    modifier = Modifier.weight(1.2f),
+                ) {
+                    Text(stringResource(R.string.action_add_round), maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onStop,
+                    enabled = state.phase != TimerPhase.Idle,
+                    modifier = Modifier.weight(0.9f),
+                ) {
+                    Text(stringResource(R.string.action_stop), maxLines = 1)
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.timer_quick_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                quickTimers.take(4).forEach { seconds ->
+                    AssistChip(
+                        onClick = { onStartQuick(seconds) },
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = quickTimerLabel(seconds),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = voiceState.isListening || voiceState.isModelLoading,
+                        enabled = !voiceState.isModelLoading,
+                        role = Role.Switch,
+                        onValueChange = onVoiceToggle,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MicIndicator(
+                    active = voiceState.isListening,
+                    loading = voiceState.isModelLoading,
+                    contentDescription = stringResource(R.string.voice_title),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 10.dp),
+                ) {
+                    if (voiceStatus.isNotBlank()) {
+                        Text(
+                            text = voiceStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when {
+                                voiceState.error != null -> MaterialTheme.colorScheme.error
+                                voiceState.isListening -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+                if (voiceState.isModelLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.width(20.dp).height(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Switch(
+                    checked = voiceState.isListening || voiceState.isModelLoading,
+                    onCheckedChange = null,
+                    enabled = !voiceState.isModelLoading,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+
+            if (voiceState.error != null) {
+                TextButton(
+                    onClick = {
+                        if (voiceState.error == VoiceError.PermissionDenied) {
+                            openAppSettings(context)
+                        } else {
+                            onVoiceToggle(true)
+                        }
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            if (voiceState.error == VoiceError.PermissionDenied) {
+                                R.string.voice_error_open_settings
+                            } else {
+                                R.string.voice_error_retry
+                            },
+                        ),
+                    )
+                }
+            }
+
+            if (voiceState.isListening) {
+                MicWave(
+                    level = voiceLevel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+private fun currentMediaFile(
+    context: Context,
+    program: WorkoutProgram?,
+    state: TimerState,
+): Pair<File, RoundMediaType>? {
+    if (state.isQuickTimer || state.phase != TimerPhase.Work || program == null) return null
+    val media = program.mediaForRound(state.round) ?: return null
+    val name = if (media.type == RoundMediaType.Images) {
+        val elapsed = (program.workSec - state.remainingSeconds).coerceAtLeast(0)
+        media.files.getOrNull(media.imageIndexAt(elapsed))
+    } else {
+        media.files.firstOrNull()
+    } ?: return null
+    return File(context.filesDir, "programs/media/$name") to media.type
+}
+
+@Composable
 private fun quickTimerLabel(seconds: Int): String =
     if (seconds >= 60 && seconds % 60 == 0) {
         stringResource(R.string.timer_quick_minutes, seconds / 60)
@@ -602,6 +918,7 @@ private fun TimerContentPreview() {
             onAdd15 = {},
             onAddRound = {},
             onVoiceToggle = {},
+            landscape = false,
         )
     }
 }

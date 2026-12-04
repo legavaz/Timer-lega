@@ -25,6 +25,18 @@ interface WorkoutProgramDao {
     @Query("SELECT * FROM workout_programs ORDER BY id ASC")
     suspend fun getAll(): List<WorkoutProgramEntity>
 
+    @Query(
+        "SELECT * FROM workout_programs " +
+            "WHERE mediaOptimized = 0 AND mediaJson != '[]' ORDER BY id ASC",
+    )
+    suspend fun getUnoptimizedMedia(): List<WorkoutProgramEntity>
+
+    @Query(
+        "UPDATE workout_programs SET mediaJson = :mediaJson, " +
+            "mediaOptimized = :optimized WHERE id = :id",
+    )
+    suspend fun updateMedia(id: Long, mediaJson: String, optimized: Boolean)
+
     @Insert
     suspend fun insert(entity: WorkoutProgramEntity): Long
 

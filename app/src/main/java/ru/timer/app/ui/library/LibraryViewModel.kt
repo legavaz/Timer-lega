@@ -10,9 +10,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import ru.timer.app.data.exchange.ExportResult
 import ru.timer.app.data.exchange.ImportResult
 import ru.timer.app.data.exchange.ProgramPackageManager
+import ru.timer.app.data.exchange.ShareResult
+import ru.timer.app.data.media.MediaOptimizer
 import ru.timer.app.data.prefs.SettingsRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
@@ -37,6 +38,7 @@ class LibraryViewModel(
     private val controller: WorkoutController,
     private val settingsRepository: SettingsRepository,
     private val packageManager: ProgramPackageManager,
+    private val mediaOptimizer: MediaOptimizer,
 ) : ViewModel() {
 
     val programs: StateFlow<List<WorkoutProgram>> = repository.programs.stateIn(
@@ -53,6 +55,9 @@ class LibraryViewModel(
 
     private val _isWorking = MutableStateFlow(false)
     val isWorking: StateFlow<Boolean> = _isWorking.asStateFlow()
+
+    private val _shareRequests = MutableSharedFlow<ShareResult.Success>(extraBufferCapacity = 1)
+    val shareRequests = _shareRequests.asSharedFlow()
 
     fun start(program: WorkoutProgram) {
         controller.startProgram(program.toTimerConfig())
@@ -126,20 +131,21 @@ class LibraryViewModel(
         _pendingImport.value = null
     }
 
-    fun export(programId: Long, uri: android.net.Uri) {
+    fun share(programId: Long) {
         if (_isWorking.value) return
         viewModelScope.launch {
             _isWorking.value = true
             try {
+                runCatching { mediaOptimizer.optimizeProgram(programId) }
                 val program = repository.getProgram(programId)
                 if (program == null) {
                     _messages.tryEmit(LibraryMessage.ExportFailed)
                     return@launch
                 }
-                when (packageManager.export(program, uri)) {
-                    ExportResult.Success -> _messages.tryEmit(LibraryMessage.Exported)
-                    ExportResult.TooLarge -> _messages.tryEmit(LibraryMessage.TooLarge)
-                    ExportResult.IoError -> _messages.tryEmit(LibraryMessage.ExportFailed)
+                when (val result = packageManager.exportForShare(program)) {
+                    is ShareResult.Success -> _shareRequests.emit(result)
+                    ShareResult.TooLarge -> _messages.tryEmit(LibraryMessage.TooLarge)
+                    ShareResult.IoError -> _messages.tryEmit(LibraryMessage.ExportFailed)
                 }
             } finally {
                 _isWorking.value = false
@@ -163,6 +169,9 @@ class LibraryViewModel(
 
         when (target) {
             is ProgramSaveResult.Success -> {
+                if (program.mediaByRound.any { it.files.isNotEmpty() } && !program.mediaOptimized) {
+                    runCatching { mediaOptimizer.optimizeProgram(target.id) }
+                }
                 _messages.tryEmit(if (replace) LibraryMessage.Replaced else LibraryMessage.Imported)
             }
 

@@ -2,6 +2,7 @@ package ru.timer.app.data.exchange
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,6 +26,12 @@ sealed interface ExportResult {
     data object Success : ExportResult
     data object TooLarge : ExportResult
     data object IoError : ExportResult
+}
+
+sealed interface ShareResult {
+    data class Success(val uri: Uri, val file: File) : ShareResult
+    data object TooLarge : ShareResult
+    data object IoError : ShareResult
 }
 
 sealed interface ImportResult {
@@ -51,28 +58,71 @@ class ProgramPackageManager(
     private val mediaStorage: MediaStorage,
 ) {
 
-    private val resolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
 
     suspend fun export(program: WorkoutProgram, uri: Uri): ExportResult = withContext(Dispatchers.IO) {
-        val files = program.mediaByRound.flatMap { it.files }.distinct()
-        val totalBytes = mediaStorage.totalBytes(files)
-        if (totalBytes > MediaStorage.MAX_PROGRAM_BYTES) return@withContext ExportResult.TooLarge
-        if (files.any { !mediaStorage.file(it).isFile }) return@withContext ExportResult.IoError
-
+        val validation = validateExport(program)
+        if (validation != null) return@withContext validation
         runCatching {
             resolver.openOutputStream(uri)?.use { output ->
-                ZipOutputStream(output).use { zip ->
-                    zip.putNextEntry(ZipEntry(MANIFEST_NAME))
-                    zip.write(buildManifest(program).toString().toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
+                writeZip(program, output)
+            } ?: ExportResult.IoError
+        }.getOrDefault(ExportResult.IoError)
+    }
 
-                    files.forEach { name ->
-                        zip.putNextEntry(ZipEntry("$MEDIA_DIR/$name"))
-                        mediaStorage.file(name).inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
+    /** Готовит .timerprog в cache и возвращает FileProvider-ссылку для share sheet. */
+    suspend fun exportForShare(program: WorkoutProgram): ShareResult = withContext(Dispatchers.IO) {
+        val validation = validateExport(program)
+        if (validation != null) {
+            return@withContext if (validation == ExportResult.TooLarge) {
+                ShareResult.TooLarge
+            } else {
+                ShareResult.IoError
+            }
+        }
+        runCatching {
+            val dir = File(appContext.cacheDir, "exports").apply { mkdirs() }
+            val safeName = program.name
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .trim()
+                .ifBlank { "program" }
+            val file = File(dir, "$safeName.timerprog")
+            file.outputStream().use { output ->
+                val result = writeZip(program, output)
+                if (result != ExportResult.Success) return@runCatching ShareResult.IoError
+            }
+            val uri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                file,
+            )
+            ShareResult.Success(uri, file)
+        }.getOrDefault(ShareResult.IoError)
+    }
+
+    private fun validateExport(program: WorkoutProgram): ExportResult? {
+        val files = program.mediaByRound.flatMap { it.files }.distinct()
+        val totalBytes = mediaStorage.totalBytes(files)
+        if (totalBytes > MediaStorage.MAX_PROGRAM_BYTES) return ExportResult.TooLarge
+        if (files.any { !mediaStorage.file(it).isFile }) return ExportResult.IoError
+        return null
+    }
+
+    private fun writeZip(program: WorkoutProgram, output: java.io.OutputStream): ExportResult {
+        val files = program.mediaByRound.flatMap { it.files }.distinct()
+        return runCatching {
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry(MANIFEST_NAME))
+                zip.write(buildManifest(program).toString().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+
+                files.forEach { name ->
+                    zip.putNextEntry(ZipEntry("$MEDIA_DIR/$name"))
+                    mediaStorage.file(name).inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
                 }
-            } ?: return@withContext ExportResult.IoError
+            }
             ExportResult.Success
         }.getOrDefault(ExportResult.IoError)
     }
@@ -217,7 +267,12 @@ class ProgramPackageManager(
             )
         }
 
-        return ImportResult.Success(candidate.copy(mediaByRound = mediaByRound))
+        return ImportResult.Success(
+            candidate.copy(
+                mediaByRound = mediaByRound,
+                mediaOptimized = root.optBoolean("mediaOptimized", false),
+            ),
+        )
     }
 
     private fun cleanup(files: List<String>) {
@@ -234,6 +289,7 @@ class ProgramPackageManager(
         root.put("workSec", program.workSec)
         root.put("restSec", program.restSec)
         root.put("rounds", program.rounds)
+        root.put("mediaOptimized", program.mediaOptimized)
         root.put("createdAt", System.currentTimeMillis())
 
         val mediaArray = JSONArray()

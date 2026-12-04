@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,6 +75,9 @@ private val topLevelDestinations = listOf(
 fun TimerApp() {
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as App).container }
+    LaunchedEffect(container) {
+        container.mediaOptimizer.optimizeStale()
+    }
     val settings by produceState<AppSettings?>(initialValue = null, container) {
         container.settingsRepository.settings.collect { value = it }
     }

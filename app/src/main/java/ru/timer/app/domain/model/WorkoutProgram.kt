@@ -12,6 +12,7 @@ data class WorkoutProgram(
     val restSec: Int,
     val rounds: Int,
     val mediaByRound: List<RoundMedia> = emptyList(),
+    val mediaOptimized: Boolean = false,
 ) {
     /** Подготовка + все рабочие фазы + отдых только между раундами. */
     val totalDurationSec: Int
