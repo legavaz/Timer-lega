@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum ExerciseStatus {
+  ACTIVE
+  HIDDEN
+  REMOVED
+}
+
+enum MediaKind {
+  IMAGE
+  GIF
+}
+
+enum TagKind {
+  PURPOSE
+  MUSCLE
+  EQUIPMENT
+  DIFFICULTY
+  FREE
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum TokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String
+  role          Role      @default(USER)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  exercises Exercise[]
+  ratings   Rating[]
+  reports   Report[]
+  programs  Program[]
+  tokens    EmailToken[]
+}
+
+model EmailToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  type      TokenType
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model Exercise {
+  id          String         @id @default(cuid())
+  authorId    String
+  name        String
+  description String         @db.Text
+  visibility  Visibility     @default(PRIVATE)
+  status      ExerciseStatus @default(ACTIVE)
+  ratingAvg   Float          @default(0)
+  ratingCount Int            @default(0)
+  reportCount Int            @default(0)
+  editedAt    DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  author User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media  ExerciseMedia[]
+  tags   ExerciseTag[]
+  ratings Rating[]
+  reports Report[]
+  rounds ProgramRound[]
+
+  @@index([visibility, status, ratingAvg])
+  @@index([authorId])
+}
+
+model ExerciseMedia {
+  id         String    @id @default(cuid())
+  exerciseId String
+  kind       MediaKind
+  storageKey String    @unique
+  mime       String
+  size       Int
+  width      Int?
+  height     Int?
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([exerciseId, sortOrder])
+}
+
+model Tag {
+  id     String  @id @default(cuid())
+  slug   String  @unique
+  kind   TagKind
+  nameRu String
+  nameEn String
+
+  exercises ExerciseTag[]
+}
+
+model ExerciseTag {
+  exerciseId String
+  tagId      String
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([exerciseId, tagId])
+  @@index([tagId])
+}
+
+model Rating {
+  id         String   @id @default(cuid())
+  exerciseId String
+  userId     String
+  stars      Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([exerciseId, userId])
+  @@index([exerciseId])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  exerciseId String
+  userId     String
+  reason     String
+  comment    String?      @db.Text
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([exerciseId, userId])
+  @@index([status])
+}
+
+model Program {
+  id         String   @id @default(cuid())
+  authorId   String
+  name       String
+  prepareSec Int
+  workSec    Int
+  restSec    Int
+  rounds     Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  author User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  items  ProgramRound[]
+
+  @@index([authorId])
+}
+
+model ProgramRound {
+  id         String @id @default(cuid())
+  programId  String
+  round      Int
+  exerciseId String
+  intervalSec Int   @default(10)
+
+  program  Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  exercise Exercise @relation(fields: [exerciseId], references: [id])
+
+  @@unique([programId, round])
+  @@index([exerciseId])
+}
