@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ImagePlus, Loader2, Save } from "lucide-react";
+import { ImagePlus, Loader2, Save, X } from "lucide-react";
 import { useI18n } from "@/i18n/provider";
 import { saveExerciseAction, type ExerciseFormState } from "@/actions/exercises";
 import { formatBytes } from "@/lib/format";
@@ -34,6 +34,40 @@ function errorText(code: string | undefined, dict: ReturnType<typeof useI18n>["d
   return map[code] ?? dict.errors.generic;
 }
 
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+type Picked = { file: File; url: string };
+
+function filesOf(input: HTMLInputElement | null): File[] {
+  return input?.files ? Array.from(input.files) : [];
+}
+
+function keyOf(file: File) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function pick(files: File[]): Picked[] {
+  return files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+}
+
+function assignFiles(input: HTMLInputElement | null, files: File[]) {
+  if (!input) return;
+  try {
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    input.files = transfer.files;
+  } catch {
+    // Very old browsers cannot build a FileList; the picker still works.
+  }
+}
+
+function FileThumb({ picked }: { picked: Picked }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={picked.url} alt="" className="aspect-square w-full object-cover" />
+  );
+}
+
 export function ExerciseForm({
   locale,
   tags,
@@ -50,7 +84,56 @@ export function ExerciseForm({
   );
   const initialMode = existing?.media.some((media) => media.kind === "GIF") ? "gif" : "images";
   const [mode, setMode] = useState<"images" | "gif">(initialMode);
-  const [newGif, setNewGif] = useState(false);
+  const [newImages, setNewImages] = useState<Picked[]>([]);
+  const [gifFile, setGifFile] = useState<Picked | null>(null);
+  const imagesInput = useRef<HTMLInputElement>(null);
+  const gifInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      const pasted = Array.from(event.clipboardData?.items ?? [])
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => Boolean(file));
+      if (!pasted.length) return;
+
+      if (mode === "gif") {
+        const gif = pasted.find((file) => file.type === "image/gif");
+        if (!gif) return;
+        event.preventDefault();
+        setGifFile({ file: gif, url: URL.createObjectURL(gif) });
+        assignFiles(gifInput.current, [gif]);
+        return;
+      }
+
+      const images = pasted.filter((file) => IMAGE_TYPES.includes(file.type));
+      if (!images.length) return;
+      event.preventDefault();
+      const current = filesOf(imagesInput.current);
+      const seen = new Set(current.map(keyOf));
+      const fresh = images.filter((file) => !seen.has(keyOf(file)));
+      if (!fresh.length) return;
+      assignFiles(imagesInput.current, [...current, ...fresh]);
+      setNewImages((previous) => [...previous, ...pick(fresh)]);
+    }
+
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [mode]);
+
+  function removeNewImage(index: number) {
+    const removed = newImages[index];
+    if (removed) URL.revokeObjectURL(removed.url);
+    const next = newImages.filter((_, position) => position !== index);
+    assignFiles(imagesInput.current, next.map((item) => item.file));
+    setNewImages(next);
+  }
+
+  function removeGif() {
+    if (gifFile) URL.revokeObjectURL(gifFile.url);
+    assignFiles(gifInput.current, []);
+    setGifFile(null);
+  }
 
   const grouped = ["PURPOSE", "MUSCLE", "EQUIPMENT", "DIFFICULTY"].map((kind) => ({
     kind,
@@ -146,14 +229,45 @@ export function ExerciseForm({
                     ))}
                 </div>
               ) : null}
-              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-background px-4 py-8 text-sm text-muted transition hover:border-accent/50 hover:text-foreground">
-                <ImagePlus className="size-4" />
-                {dict.exercise.addImages}
+              {newImages.length ? (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {newImages.map((picked, index) => (
+                    <div
+                      key={`${picked.file.name}-${picked.file.size}-${index}`}
+                      className="group relative overflow-hidden rounded-xl border border-accent/40"
+                    >
+                      <FileThumb picked={picked} />
+                      <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[9px] text-white">
+                        {formatBytes(picked.file.size)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeNewImage(index)}
+                        aria-label={dict.exercise.remove}
+                        className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/70 text-white transition hover:bg-black/90"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-background px-4 py-8 text-sm text-muted transition hover:border-accent/50 hover:text-foreground">
+                <span className="flex items-center gap-2">
+                  <ImagePlus className="size-4" />
+                  {dict.exercise.addImages}
+                </span>
+                <span className="text-[11px] text-muted/80">{dict.exercise.pasteHint}</span>
                 <input
+                  ref={imagesInput}
                   type="file"
                   name="images"
                   multiple
                   accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    newImages.forEach((picked) => URL.revokeObjectURL(picked.url));
+                    setNewImages(pick(filesOf(event.currentTarget)));
+                  }}
                   className="sr-only"
                 />
               </label>
@@ -164,23 +278,47 @@ export function ExerciseForm({
                 .filter((media) => media.kind === "GIF")
                 .map((media) => (
                   <div key={media.id} className="flex items-center gap-3 rounded-xl border border-border p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={`/api/media/${media.id}`}
                       alt=""
                       className="size-16 rounded-lg object-cover"
                     />
                     <span className="text-xs text-muted">{formatBytes(media.size)}</span>
-                    {!newGif ? <input type="hidden" name="keepMedia" value={media.id} /> : null}
+                    {!gifFile ? <input type="hidden" name="keepMedia" value={media.id} /> : null}
                   </div>
                 ))}
-              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-background px-4 py-8 text-sm text-muted transition hover:border-accent/50 hover:text-foreground">
-                <ImagePlus className="size-4" />
-                {dict.exercise.addGif}
+              {gifFile ? (
+                <div className="flex items-center gap-3 rounded-xl border border-accent/40 p-2">
+                  <div className="size-16 overflow-hidden rounded-lg">
+                    <FileThumb picked={gifFile} />
+                  </div>
+                  <span className="text-xs text-muted">{formatBytes(gifFile.file.size)}</span>
+                  <button
+                    type="button"
+                    onClick={removeGif}
+                    aria-label={dict.exercise.remove}
+                    className="ml-auto grid size-8 place-items-center rounded-full border border-border text-muted transition hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              ) : null}
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-background px-4 py-8 text-sm text-muted transition hover:border-accent/50 hover:text-foreground">
+                <span className="flex items-center gap-2">
+                  <ImagePlus className="size-4" />
+                  {dict.exercise.addGif}
+                </span>
+                <span className="text-[11px] text-muted/80">{dict.exercise.pasteHint}</span>
                 <input
+                  ref={gifInput}
                   type="file"
                   name="gif"
                   accept="image/gif"
-                  onChange={(event) => setNewGif(Boolean(event.target.files?.length))}
+                  onChange={(event) => {
+                    const next = filesOf(event.currentTarget)[0];
+                    if (next) setGifFile({ file: next, url: URL.createObjectURL(next) });
+                  }}
                   className="sr-only"
                 />
               </label>
