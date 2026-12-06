@@ -156,7 +156,7 @@ sha256sum -c SHA256SUMS
 RESTORE
 
 echo "[$TIME] manifest..."
-python3 - "$TMP_DIR" "$DATE" "$TIME" "$GIT_COMMIT" "$PG_VERSION" \
+python3 - "$TMP_DIR" "$DATE" "$TIME" "$GIT_COMMIT" "$PG_VERSION" "$DB_USER" "$DB_NAME" \
   "$USERS" "$EXERCISES" "$MEDIA_ROWS" "$PROGRAMS" "$RATINGS" "$REPORTS" \
   "$MEDIA_FILES" "$MEDIA_BYTES" <<'PY'
 import hashlib
@@ -164,9 +164,9 @@ import json
 import os
 import sys
 
-tmp, date, created, commit, pg_version = sys.argv[1:6]
-users, exercises, media_rows, programs, ratings, reports = map(int, sys.argv[6:12])
-media_files, media_bytes = int(sys.argv[12]), int(sys.argv[13])
+tmp, date, created, commit, pg_version, db_user, db_name = sys.argv[1:8]
+users, exercises, media_rows, programs, ratings, reports = map(int, sys.argv[8:14])
+media_files, media_bytes = int(sys.argv[14]), int(sys.argv[15])
 
 files = []
 for name in sorted(os.listdir(tmp)):
@@ -185,7 +185,12 @@ manifest = {
     "createdAt": created,
     "gitCommit": commit,
     "postgresVersion": pg_version,
-    "database": {"user": "see .env", "name": "see .env", "file": "database.sql.gz"},
+    "database": {
+        "user": db_user,
+        "name": db_name,
+        "file": "database.sql.gz",
+        "format": "plain SQL (pg_dump --no-owner --no-privileges), gzip",
+    },
     "counts": {
         "users": users,
         "exercises": exercises,
