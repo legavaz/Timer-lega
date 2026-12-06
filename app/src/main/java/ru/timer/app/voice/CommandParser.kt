@@ -75,7 +75,8 @@ class CommandParser(wakeWord: String = DEFAULT_PREFIX) {
     // --- Добавление времени и раунда ---
 
     private fun isAddRound(tokens: List<String>): Boolean {
-        val hasRoundWord = tokens.any { it.startsWith("раунд") || it.startsWith("повтор") || it.startsWith("круг") }
+        if (tokens.any { it.startsWith("повтор") }) return true
+        val hasRoundWord = tokens.any { it.startsWith("раунд") || it.startsWith("круг") }
         if (!hasRoundWord) return false
         val hasAddWord = tokens.anyMatches(ADD_WORDS)
         return hasAddWord

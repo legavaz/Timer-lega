@@ -129,6 +129,8 @@ class CommandParserTest {
         assertEquals(VoiceCommand.AddRound, command("Таймер, ещё раунд"))
         assertEquals(VoiceCommand.AddRound, command("Таймер, добавь раунд"))
         assertEquals(VoiceCommand.AddRound, command("Таймер, добавь 1 раунд"))
+        assertEquals(VoiceCommand.AddRound, command("Таймер, повтори"))
+        assertEquals(VoiceCommand.AddRound, command("Таймер, повторить"))
     }
 
     @Test
