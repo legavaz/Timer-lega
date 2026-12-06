@@ -16,6 +16,8 @@ RUN npm ci
 # --- Сборка приложения --------------------------------------------------
 FROM base AS builder
 ENV NODE_ENV=production
+ARG SERVER_ACTION_ORIGINS=""
+ENV SERVER_ACTION_ORIGINS=$SERVER_ACTION_ORIGINS
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate && npm run build

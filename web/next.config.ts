@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+const serverActionOrigins = (process.env.SERVER_ACTION_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: false,
@@ -15,6 +20,7 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
     serverActions: {
       bodySizeLimit: "12mb",
+      ...(serverActionOrigins.length ? { allowedOrigins: serverActionOrigins } : {}),
     },
   },
   turbopack: {
