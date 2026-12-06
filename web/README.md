@@ -15,7 +15,8 @@ Next.js + PostgreSQL приложение для публичной библио
 - бюджет 1 МБ на раунд и 10 МБ на пакет;
 - экспорт `.timerprog` (ZIP: `program.json` + `media/`), совместимый с приложением 1.3;
 - интерфейс RU/EN, контент — на языке автора;
-- загрузка картинок и GIF: картинки до 1024 px, WebP ~200 КБ, GIF до 1 МБ;
+- загрузка картинок и GIF: картинки приводятся к 1024×768 (4:3) с прозрачными
+  полями, WebP ~200 КБ, GIF до 1 МБ;
 - вставка картинок из буфера обмена (Ctrl+V / ⌘V).
 
 ## Быстрый старт
@@ -41,25 +42,108 @@ npm run dev
 
 | Переменная | Назначение |
 |---|---|
-| `DATABASE_URL` | PostgreSQL |
+| `DATABASE_URL` | PostgreSQL (локальный запуск без Docker) |
 | `AUTH_SECRET` | секрет Auth.js, длинная случайная строка |
 | `AUTH_URL` / `NEXT_PUBLIC_APP_URL` | публичный адрес сайта |
 | `RESEND_API_KEY` | отправка писем; без него письма в консоль |
 | `EMAIL_FROM` | отправитель |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | S3-хранилище; без них файлы в `./storage` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | создание администратора в seed |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | база для docker compose |
+| `POSTGRES_PORT` | порт базы на хосте (по умолчанию 5434) |
+| `PGDATA_DIR` | внешняя папка для данных PostgreSQL; пусто = volume `pgdata` |
+| `MEDIA_DIR` | внешняя папка для картинок; пусто = `./storage` |
 
 ## Docker
 
 ```bash
 cd web
 cp .env.example .env
-# заполнить AUTH_SECRET и ADMIN_*
+# заполнить AUTH_SECRET, ADMIN_*, POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
-Сайт: http://localhost:3000/ru. PostgreSQL и файлы сохраняются в volume.
-Для production поставьте Caddy/Nginx с HTTPS перед контейнером.
+Что происходит при старте:
+
+1. `db` — PostgreSQL 16, данные в volume `pgdata`;
+2. `migrate` — применяет миграции Prisma и создаёт теги/админа, затем завершается;
+3. `web` — Next.js standalone на порту 3000, стартует только после успешного
+   `migrate`.
+
+Сайт: http://localhost:3000/ru. Для production поставьте Caddy/Nginx с HTTPS
+перед контейнером и укажите `AUTH_URL` / `NEXT_PUBLIC_APP_URL` с доменом.
+
+Полезные команды:
+
+```bash
+docker compose ps
+docker compose logs -f web
+docker compose logs migrate
+docker compose up -d --build        # пересобрать после изменений
+docker compose down                 # остановить, данные сохраняются
+docker compose down -v              # ОПАСНО: удаляет volume с базой
+```
+
+### Внешние папки для данных
+
+Да, данные можно хранить в обычных папках на хосте — через bind mount.
+В `.env`:
+
+```env
+# Windows
+MEDIA_DIR=D:/timer/data/media
+PGDATA_DIR=D:/timer/data/postgres
+
+# Linux
+MEDIA_DIR=/srv/timer/data/media
+PGDATA_DIR=/srv/timer/data/postgres
+```
+
+Ограничения:
+
+- **Картинки (`MEDIA_DIR`)** — bind mount работает везде, это лучший вариант
+  для простого бэкапа. На Linux папка должна быть доступна пользователю
+  контейнера (uid 1001): `sudo chown -R 1001:1001 /srv/timer/data/media`.
+- **PostgreSQL (`PGDATA_DIR`)** — на Linux работает, но папку нужно отдать
+  пользователю postgres: `sudo chown -R 70:70 /srv/timer/data/postgres`
+  (в образе `postgres:16-alpine` это uid 70). На Windows bind mount для PGDATA
+  часто падает из-за прав и медленный, поэтому там надёжнее оставить
+  именованный volume `pgdata`.
+- Альтернатива для картинок — S3-хранилище (переменные `S3_*`), тогда
+  `MEDIA_DIR` вообще не нужен.
+
+Папка `pgdata` создаётся Docker'ом; пустую папку на хосте для PGDATA
+указывать можно, но не кладите туда существующие файлы.
+
+### Резервные копии
+
+```bash
+# база
+docker compose exec -T db pg_dump -U timer -d timer_lega > backup.sql
+docker compose exec -T db psql -U timer -d timer_lega < backup.sql
+
+# картинки (если MEDIA_DIR=./storage)
+tar -czf media.tgz storage
+```
+
+### Перенос текущей локальной базы в Docker
+
+```bash
+# 1. Дамп локальной базы (порт 5433)
+pg_dump "postgresql://timer:timer@localhost:5433/timer_lega" > local.sql
+
+# 2. Поднять только базу
+docker compose up -d db
+
+# 3. Залить дамп (порт хоста по умолчанию 5434)
+docker compose exec -T db psql -U timer -d timer_lega < local.sql
+
+# 4. Запустить остальное
+docker compose up -d
+```
+
+Файлы картинок переносятся копированием `web/storage` в `MEDIA_DIR`.
+
 
 ## Формат `.timerprog`
 
@@ -75,7 +159,10 @@ media/<uuid>.webp
 - `schemaVersion: 1` — совместимость с приложением 1.3;
 - `mediaOptimized: true`;
 - `mediaByRound`: раунд, `Images`/`Gif`, интервал, файлы с SHA-256;
-- `exercises`: необязательные метаданные для веба, приложение их игнорирует.
+- `exercises`: метаданные раундов для приложения (`round`, `name`,
+  `description`, `tags`). Поле необязательное: приложение 1.3 его игнорирует,
+  новые версии показывают название, описание и теги во время подготовки и
+  отдыха.
 
 ## Модерация
 

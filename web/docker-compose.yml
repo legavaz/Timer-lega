@@ -1,33 +1,74 @@
+name: timer-lega
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: timer
-      POSTGRES_PASSWORD: timer
-      POSTGRES_DB: timer_lega
+      POSTGRES_USER: ${POSTGRES_USER:-timer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-timer}
+      POSTGRES_DB: ${POSTGRES_DB:-timer_lega}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PGDATA_DIR=pgdata — именованный volume (рекомендуется).
+      # PGDATA_DIR=D:/timer/data/postgres — внешняя папка (bind mount).
+      - "${PGDATA_DIR:-pgdata}:/var/lib/postgresql/data"
+    ports:
+      # Только для локального доступа с хоста: GUI, psql, pg_dump.
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U timer -d timer_lega"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-timer} -d ${POSTGRES_DB:-timer_lega}",
+        ]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
 
-  web:
-    build: .
-    restart: unless-stopped
+  migrate:
+    build:
+      context: .
+      target: builder
+    restart: "no"
     depends_on:
       db:
         condition: service_healthy
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://timer:timer@db:5432/timer_lega?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-timer}:${POSTGRES_PASSWORD:-timer}@db:5432/${POSTGRES_DB:-timer_lega}?schema=public
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run db:seed"]
+
+  web:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-timer}:${POSTGRES_PASSWORD:-timer}@db:5432/${POSTGRES_DB:-timer_lega}?schema=public
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     volumes:
-      - ./storage:/app/storage
+      # S3 не настроен — файлы упражнений лежат здесь.
+      - "${MEDIA_DIR:-./storage}:/app/storage"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3000/ru').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
 
 volumes:
   pgdata:

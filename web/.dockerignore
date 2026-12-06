@@ -1,5 +1,13 @@
+.git
+.gitignore
 .next
 node_modules
 storage
+data
+backups
+*.log
 .env*
 !.env.example
+README.md
+Dockerfile
+docker-compose.yml
