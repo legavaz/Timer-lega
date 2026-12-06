@@ -86,8 +86,27 @@ export function ExerciseForm({
   const [mode, setMode] = useState<"images" | "gif">(initialMode);
   const [newImages, setNewImages] = useState<Picked[]>([]);
   const [gifFile, setGifFile] = useState<Picked | null>(null);
+  const [name, setName] = useState(existing?.name ?? "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [attempted, setAttempted] = useState(false);
   const imagesInput = useRef<HTMLInputElement>(null);
   const gifInput = useRef<HTMLInputElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+
+  const nameMissing = name.trim().length < 2;
+  const descriptionMissing = description.trim().length < 3;
+  const fieldErrors = [
+    ...(nameMissing ? [dict.exercise.nameRequired] : []),
+    ...(descriptionMissing ? [dict.exercise.descriptionRequired] : []),
+  ];
+
+  useEffect(() => {
+    if (attempted && fieldErrors.length) {
+      errorBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    // Двигаем экран только в момент попытки сохранения.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempted]);
 
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
@@ -138,6 +157,11 @@ export function ExerciseForm({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    if (nameMissing || descriptionMissing) {
+      setAttempted(true);
+      return;
+    }
+    setAttempted(false);
     submit(new FormData(event.currentTarget));
   }
 
@@ -147,7 +171,11 @@ export function ExerciseForm({
   }));
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]"
+    >
       <input type="hidden" name="locale" value={locale} />
       {existing ? <input type="hidden" name="id" value={existing.id} /> : null}
 
@@ -157,22 +185,40 @@ export function ExerciseForm({
             {dict.exercise.name}
             <input
               name="name"
-              defaultValue={existing?.name}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
               required
               maxLength={80}
-              className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-4 text-base text-foreground outline-none focus:border-accent/60"
+              aria-invalid={attempted && nameMissing}
+              className={`mt-2 h-12 w-full rounded-xl border bg-background px-4 text-base text-foreground outline-none focus:border-accent/60 ${
+                attempted && nameMissing ? "border-red-500" : "border-border"
+              }`}
             />
+            {attempted && nameMissing ? (
+              <span className="mt-1.5 block text-[11px] normal-case tracking-normal text-red-400">
+                {dict.exercise.nameRequired}
+              </span>
+            ) : null}
           </label>
           <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
             {dict.exercise.description}
             <textarea
               name="description"
-              defaultValue={existing?.description}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
               required
               rows={6}
               maxLength={2000}
-              className="mt-2 w-full rounded-xl border border-border bg-background p-4 text-sm leading-relaxed text-foreground outline-none focus:border-accent/60"
+              aria-invalid={attempted && descriptionMissing}
+              className={`mt-2 w-full rounded-xl border bg-background p-4 text-sm leading-relaxed text-foreground outline-none focus:border-accent/60 ${
+                attempted && descriptionMissing ? "border-red-500" : "border-border"
+              }`}
             />
+            {attempted && descriptionMissing ? (
+              <span className="mt-1.5 block text-[11px] normal-case tracking-normal text-red-400">
+                {dict.exercise.descriptionRequired}
+              </span>
+            ) : null}
           </label>
         </div>
 
@@ -399,22 +445,37 @@ export function ExerciseForm({
           </div>
         </div>
 
-        {state.error ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-xs text-accent"
-          >
-            <p>{errorText(state.error, dict)}</p>
-            {state.error === "VERIFY_REQUIRED" ? (
-              <Link
-                href={`/${locale}/verify/sent`}
-                className="mt-1 inline-block underline underline-offset-2"
-              >
-                {dict.auth.resend}
-              </Link>
-            ) : null}
-          </div>
-        ) : null}
+        <div ref={errorBox} className="space-y-2">
+          {state.error ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+            >
+              <p>{errorText(state.error, dict)}</p>
+              {state.error === "VERIFY_REQUIRED" ? (
+                <Link
+                  href={`/${locale}/verify/sent`}
+                  className="mt-1 inline-block underline underline-offset-2"
+                >
+                  {dict.auth.resend}
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+          {attempted && fieldErrors.length ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+            >
+              <p className="font-semibold">{dict.exercise.formErrors}</p>
+              <ul className="mt-1 list-disc pl-4">
+                {fieldErrors.map((error) => (
+                  <li key={error}>{error}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
 
         <button
           type="submit"

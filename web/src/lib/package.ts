@@ -1,11 +1,21 @@
 import { createHash } from "node:crypto";
 import JSZip from "jszip";
-import type { Program, ProgramRound, Exercise, ExerciseMedia } from "@prisma/client";
+import type {
+  Program,
+  ProgramRound,
+  Exercise,
+  ExerciseMedia,
+  ExerciseTag,
+  Tag,
+} from "@prisma/client";
 import { getObject } from "@/lib/storage";
 
 export type ProgramWithItems = Program & {
   items: (ProgramRound & {
-    exercise: Exercise & { media: ExerciseMedia[] };
+    exercise: Exercise & {
+      media: ExerciseMedia[];
+      tags: (ExerciseTag & { tag: Tag })[];
+    };
   })[];
 };
 
@@ -54,12 +64,21 @@ export async function buildProgramPackage(program: ProgramWithItems) {
     id: string;
     name: string;
     description: string;
+    tags: string[];
   }> = [];
 
   const uniqueFiles = new Map<string, ExerciseMedia>();
   let total = 0;
 
   for (const round of program.items) {
+    exerciseMeta.push({
+      round: round.round,
+      id: round.exercise.id,
+      name: round.exercise.name,
+      description: round.exercise.description,
+      tags: round.exercise.tags.map(({ tag }) => tag.nameRu),
+    });
+
     const media = round.exercise.media.sort((a, b) => a.sortOrder - b.sortOrder);
     if (!media.length) continue;
 
@@ -90,12 +109,6 @@ export async function buildProgramPackage(program: ProgramWithItems) {
       type: gif ? "Gif" : "Images",
       intervalSec: round.intervalSec,
       files: fileMeta,
-    });
-    exerciseMeta.push({
-      round: round.round,
-      id: round.exercise.id,
-      name: round.exercise.name,
-      description: round.exercise.description,
     });
   }
 

@@ -26,8 +26,10 @@
   --font-display: var(--font-unbounded);
 }
 
-* {
-  border-color: var(--border);
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html {

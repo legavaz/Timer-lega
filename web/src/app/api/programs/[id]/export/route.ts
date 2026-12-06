@@ -17,7 +17,10 @@ export async function GET(
         orderBy: { round: "asc" },
         include: {
           exercise: {
-            include: { media: { orderBy: { sortOrder: "asc" } } },
+            include: {
+              media: { orderBy: { sortOrder: "asc" } },
+              tags: { include: { tag: true } },
+            },
           },
         },
       },

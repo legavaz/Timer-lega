@@ -19,7 +19,8 @@ export class MediaError extends Error {
 
 const STATIC_MAX_BYTES = 200 * 1024;
 const GIF_MAX_BYTES = 1024 * 1024;
-const MAX_SIDE = 1024;
+const TARGET_WIDTH = 1024;
+const TARGET_HEIGHT = 768;
 
 export async function processMedia(file: File): Promise<ProcessedMedia> {
   if (!file.size) throw new MediaError("INVALID");
@@ -43,7 +44,6 @@ export async function processMedia(file: File): Promise<ProcessedMedia> {
   }
 
   const input = Buffer.from(await file.arrayBuffer());
-  let side = MAX_SIDE;
   let quality = 80;
   let output: Buffer | null = null;
   let width = 0;
@@ -52,19 +52,20 @@ export async function processMedia(file: File): Promise<ProcessedMedia> {
   for (let attempt = 0; attempt < 7; attempt++) {
     const pipeline = sharp(input)
       .rotate()
-      .resize({ width: side, height: side, fit: "inside", withoutEnlargement: true })
+      .ensureAlpha()
+      .resize({
+        width: TARGET_WIDTH,
+        height: TARGET_HEIGHT,
+        fit: "contain",
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      })
       .webp({ quality, effort: 4 });
     const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
     output = data;
     width = info.width;
     height = info.height;
     if (data.length <= STATIC_MAX_BYTES) break;
-    if (quality > 55) {
-      quality -= 10;
-    } else {
-      side = Math.max(500, Math.round(side * 0.85));
-      quality = 72;
-    }
+    quality = Math.max(40, quality - 10);
   }
 
   if (!output || output.length > STATIC_MAX_BYTES * 1.15) {
