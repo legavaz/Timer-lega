@@ -11,6 +11,7 @@ Android-приложение для интервальных тренирово�
 - Foreground-сервис: таймер и микрофон работают при выключенном экране
 
 Архитектура и схемы компонентов: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Задачи на будущее: [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
 ## Что нового
 
