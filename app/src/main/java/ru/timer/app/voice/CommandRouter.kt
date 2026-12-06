@@ -7,6 +7,7 @@ import ru.timer.app.audio.SfxPlayer
 import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.prefs.SettingsRepository
+import ru.timer.app.data.repository.ExerciseRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
 import ru.timer.app.domain.model.ProgramValidationError
@@ -18,6 +19,7 @@ class CommandRouter(
     private val context: Context,
     private val controller: WorkoutController,
     private val programs: ProgramRepository,
+    private val exercises: ExerciseRepository,
     private val settings: SettingsRepository,
     private val tts: TtsController,
     private val sfx: SfxPlayer,
@@ -152,7 +154,7 @@ class CommandRouter(
     }
 
     private suspend fun createProgram(command: VoiceCommand.CreateProgram) {
-        val created = when (val result = VoiceProgramFactory.build(command)) {
+        val ready = when (val result = VoiceProgramFactory.build(command)) {
             is VoiceProgramFactory.Result.Ready -> result.program
             VoiceProgramFactory.Result.NameContainsDigits -> {
                 errorFeedback()
@@ -167,6 +169,13 @@ class CommandRouter(
             }
         }
 
+        val service = exercises.ensureServiceExercise()
+        val created = ready.copy(
+            items = ready.items.mapIndexed { index, item ->
+                item.copy(position = index + 1, exercise = service)
+            },
+        )
+
         when (val result = programs.save(created)) {
             is ProgramSaveResult.Success -> {
                 settings.setSelectedProgramId(result.id)
@@ -176,7 +185,7 @@ class CommandRouter(
                         created.name,
                         created.workSec,
                         created.restSec,
-                        created.rounds,
+                        created.items.size,
                     ),
                 )
             }

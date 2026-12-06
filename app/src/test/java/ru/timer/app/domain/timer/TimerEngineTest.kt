@@ -61,7 +61,7 @@ class TimerEngineTest {
 
         with(engine.state.value) {
             assertEquals(TimerPhase.Prepare, phase)
-            assertEquals(0, round)
+            assertEquals(1, round)
             assertEquals(73_000L, totalRemainingMs)
         }
 

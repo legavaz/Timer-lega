@@ -14,6 +14,7 @@ import ru.timer.app.audio.SfxPlayer
 import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.prefs.SettingsRepository
+import ru.timer.app.data.repository.ExerciseRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.timer.WorkoutController
 
@@ -25,6 +26,7 @@ class VoiceController(
     private val context: Context,
     private val controller: WorkoutController,
     programs: ProgramRepository,
+    private val exercises: ExerciseRepository,
     settings: SettingsRepository,
     private val tts: TtsController,
     private val sfx: SfxPlayer,
@@ -41,6 +43,7 @@ class VoiceController(
         context = context,
         controller = controller,
         programs = programs,
+        exercises = exercises,
         settings = settings,
         tts = tts,
         sfx = sfx,

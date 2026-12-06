@@ -3,11 +3,15 @@ package ru.timer.app.voice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.timer.app.domain.model.Exercise
+import ru.timer.app.domain.model.ProgramItem
 import ru.timer.app.domain.model.WorkoutProgram
 
 class NameMatcherTest {
 
     private val matcher = NameMatcher()
+
+    private var nextId = 1L
 
     private fun program(id: Long, name: String) = WorkoutProgram(
         id = id,
@@ -15,7 +19,12 @@ class NameMatcherTest {
         prepareSec = 3,
         workSec = 30,
         restSec = 10,
-        rounds = 3,
+        items = List(3) { index ->
+            ProgramItem(
+                position = index + 1,
+                exercise = Exercise(id = nextId++, externalId = "e$id-$index", name = "Упражнение"),
+            )
+        },
     )
 
     @Test

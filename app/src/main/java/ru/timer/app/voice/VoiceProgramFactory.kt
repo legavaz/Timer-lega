@@ -1,5 +1,7 @@
 package ru.timer.app.voice
 
+import ru.timer.app.domain.model.Exercise
+import ru.timer.app.domain.model.ProgramItem
 import ru.timer.app.domain.model.ProgramValidationError
 import ru.timer.app.domain.model.ProgramValidator
 import ru.timer.app.domain.model.WorkoutProgram
@@ -23,12 +25,15 @@ object VoiceProgramFactory {
             .trim()
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
 
+        val service = Exercise(externalId = "service:interval", name = "Интервальная работа")
         val program = WorkoutProgram(
             name = displayName,
             prepareSec = WorkoutProgram.DEFAULT_PREPARE_SEC,
             workSec = command.workSec,
             restSec = command.restSec,
-            rounds = command.rounds,
+            items = List(command.rounds) { index ->
+                ProgramItem(position = index + 1, exercise = service)
+            },
         )
 
         val validation = ProgramValidator.validate(program)

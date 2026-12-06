@@ -81,18 +81,19 @@ class ProgramValidatorTest {
         )
         assertEquals(
             ProgramValidationError.RoundsOutOfRange,
-            ProgramValidator.validate("Тест", 3, 30, 10, 100),
+            ProgramValidator.validate("Тест", 3, 30, 10, 101),
         )
     }
 
     @Test
     fun `total duration counts rest only between rounds`() {
+        val exercise = Exercise(id = 1L, externalId = "e1", name = "Упражнение")
         val program = WorkoutProgram(
             name = "Тест",
             prepareSec = 3,
             workSec = 30,
             restSec = 10,
-            rounds = 3,
+            items = List(3) { index -> ProgramItem(position = index + 1, exercise = exercise) },
         )
         assertEquals(3 + 30 * 3 + 10 * 2, program.totalDurationSec)
         assertEquals("30 / 10 × 3", program.scheme)
@@ -100,12 +101,13 @@ class ProgramValidatorTest {
 
     @Test
     fun `single round has no rest in total duration`() {
+        val exercise = Exercise(id = 1L, externalId = "e1", name = "Упражнение")
         val program = WorkoutProgram(
             name = "Быстрая",
             prepareSec = 0,
             workSec = 45,
             restSec = 15,
-            rounds = 1,
+            items = listOf(ProgramItem(position = 1, exercise = exercise)),
         )
         assertEquals(45, program.totalDurationSec)
     }

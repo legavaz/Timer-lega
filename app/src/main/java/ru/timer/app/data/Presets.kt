@@ -1,25 +1,31 @@
 package ru.timer.app.data
 
-import ru.timer.app.domain.model.WorkoutProgram
-
 /** Стартовые пресеты из PLAN.md. */
 object Presets {
-    val programs: List<WorkoutProgram> = listOf(
-        WorkoutProgram(
+    data class PresetProgram(
+        val name: String,
+        val prepareSec: Int,
+        val workSec: Int,
+        val restSec: Int,
+        val rounds: Int,
+    )
+
+    val programs: List<PresetProgram> = listOf(
+        PresetProgram(
             name = "Табата 20/10 × 8",
             prepareSec = 3,
             workSec = 20,
             restSec = 10,
             rounds = 8,
         ),
-        WorkoutProgram(
+        PresetProgram(
             name = "30/10 × 3",
             prepareSec = 3,
             workSec = 30,
             restSec = 10,
             rounds = 3,
         ),
-        WorkoutProgram(
+        PresetProgram(
             name = "45/15 × 5",
             prepareSec = 3,
             workSec = 45,

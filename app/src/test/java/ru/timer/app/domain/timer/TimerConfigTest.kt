@@ -39,7 +39,7 @@ class TimerConfigTest {
             TimerConfig(workSec = 30, rounds = 0).validate()
         }
         assertThrows(IllegalArgumentException::class.java) {
-            TimerConfig(workSec = 30, rounds = 100).validate()
+            TimerConfig(workSec = 30, rounds = 101).validate()
         }
         assertThrows(IllegalArgumentException::class.java) {
             TimerConfig(workSec = 30, prepareSec = 31).validate()

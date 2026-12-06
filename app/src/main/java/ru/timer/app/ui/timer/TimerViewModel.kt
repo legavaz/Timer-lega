@@ -27,7 +27,7 @@ class TimerViewModel(
     private val voiceControl: VoiceControlManager,
 ) : ViewModel() {
     val timerState: StateFlow<TimerState> = controller.state
-    val runtimeRounds = controller.runtimeRounds
+    val runtimeItems = controller.runtimeItems
     val ttsStatus: StateFlow<TtsStatus> = controller.ttsStatus
     val ttsSpeaking: StateFlow<Boolean> = controller.ttsSpeaking
     val voiceState: StateFlow<ru.timer.app.voice.VoiceState> = voiceControl.state

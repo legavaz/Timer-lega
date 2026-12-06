@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +54,8 @@ import ru.timer.app.App
 import ru.timer.app.R
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.ui.editor.EditorScreen
+import ru.timer.app.ui.exercise.ExerciseEditorScreen
+import ru.timer.app.ui.exercise.ExerciseListScreen
 import ru.timer.app.ui.library.LibraryScreen
 import ru.timer.app.ui.onboarding.OnboardingScreen
 import ru.timer.app.ui.settings.SettingsScreen
@@ -67,6 +70,7 @@ private data class TopLevelDestination(
 
 private val topLevelDestinations = listOf(
     TopLevelDestination(Routes.TIMER, R.string.nav_timer, Icons.Filled.PlayArrow),
+    TopLevelDestination(Routes.EXERCISES, R.string.nav_exercises, Icons.Filled.Edit),
     TopLevelDestination(Routes.LIBRARY, R.string.nav_library, Icons.AutoMirrored.Filled.List),
     TopLevelDestination(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
@@ -130,6 +134,32 @@ private fun TimerNavHost(startDestination: String) {
         ) {
             composable(Routes.TIMER) {
                 TimerScreen()
+            }
+            composable(Routes.EXERCISES) {
+                ExerciseListScreen(
+                    onNew = { navController.navigate(Routes.exerciseEditor()) },
+                    onEdit = { exerciseId ->
+                        navController.navigate(Routes.exerciseEditor(exerciseId))
+                    },
+                )
+            }
+            composable(
+                route = Routes.EXERCISE_EDITOR,
+                arguments = listOf(
+                    navArgument(Routes.EXERCISE_ID_ARG) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                ),
+            ) { backStackEntry ->
+                val exerciseId = backStackEntry.arguments
+                    ?.getLong(Routes.EXERCISE_ID_ARG)
+                    ?: -1L
+                ExerciseEditorScreen(
+                    exerciseId = exerciseId,
+                    onSaved = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable(Routes.LIBRARY) {
                 LibraryScreen(

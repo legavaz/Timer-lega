@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import ru.timer.app.domain.model.ProgramItem
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.model.normalizeProgramNameKey
 
@@ -21,6 +22,7 @@ data class WorkoutProgramEntity(
     val rounds: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    // Legacy columns: kept for migration from v4, new code writes empty values.
     @ColumnInfo(defaultValue = "[]")
     val mediaJson: String = "[]",
     @ColumnInfo(defaultValue = "0")
@@ -28,16 +30,13 @@ data class WorkoutProgramEntity(
     @ColumnInfo(defaultValue = "[]")
     val infoJson: String = "[]",
 ) {
-    fun toDomain(): WorkoutProgram = WorkoutProgram(
+    fun toDomain(items: List<ProgramItem>): WorkoutProgram = WorkoutProgram(
         id = id,
         name = name,
         prepareSec = prepareSec,
         workSec = workSec,
         restSec = restSec,
-        rounds = rounds,
-        mediaByRound = RoundMediaCodec.decode(mediaJson),
-        mediaOptimized = mediaOptimized,
-        infoByRound = RoundInfoCodec.decode(infoJson),
+        items = items,
     )
 
     companion object {
@@ -52,12 +51,12 @@ data class WorkoutProgramEntity(
             prepareSec = program.prepareSec,
             workSec = program.workSec,
             restSec = program.restSec,
-            rounds = program.rounds,
+            rounds = program.items.size,
             createdAt = createdAt,
             updatedAt = updatedAt,
-            mediaJson = RoundMediaCodec.encode(program.mediaByRound),
-            mediaOptimized = program.mediaOptimized,
-            infoJson = RoundInfoCodec.encode(program.infoByRound),
+            mediaJson = "[]",
+            mediaOptimized = true,
+            infoJson = "[]",
         )
     }
 }

@@ -5,6 +5,7 @@
     <!-- Нижняя навигация -->
     <string name="nav_timer">Таймер</string>
     <string name="nav_library">Программы</string>
+    <string name="nav_exercises">Упражнения</string>
     <string name="nav_settings">Настройки</string>
 
     <!-- Основной экран -->
@@ -39,7 +40,7 @@
     <string name="notification_title_quick">Таймер</string>
     <string name="notification_title_program">Тренировка</string>
     <string name="notification_content">%1$s · %2$s</string>
-    <string name="notification_round">Раунд %1$d из %2$d</string>
+    <string name="notification_round">Упражнение %1$d из %2$d</string>
     <string name="notification_finished">Тренировка завершена</string>
     <string name="notification_phase_prepare">Приготовьтесь</string>
     <string name="notification_phase_work">Работа</string>
@@ -125,6 +126,32 @@
     <string name="library_optimizing">Оптимизация картинок: %1$d из %2$d</string>
     <string name="library_optimized">Картинки оптимизированы</string>
 
+    <!-- Справочник упражнений -->
+    <string name="exercises_title">Упражнения</string>
+    <string name="exercises_new">Новое упражнение</string>
+    <string name="exercises_edit">Изменить упражнение</string>
+    <string name="exercises_search">Поиск упражнений</string>
+    <string name="exercises_empty">Нет упражнений. Добавьте первое.</string>
+    <string name="exercises_empty_filter">Ничего не найдено.</string>
+    <string name="exercises_delete_title">Удалить упражнение?</string>
+    <string name="exercises_delete_text">Упражнение будет удалено из справочника.</string>
+    <string name="exercises_in_use">Упражнение используется в программах. Сначала уберите его из программ.</string>
+    <string name="exercise_name">Название</string>
+    <string name="exercise_description">Описание</string>
+    <string name="exercise_tags">Теги</string>
+    <string name="exercise_tags_optional">Необязательно</string>
+    <string name="exercise_media">Медиа</string>
+    <string name="exercise_media_hint">Картинки для слайд-шоу или один GIF. Видео не поддерживается.</string>
+    <string name="exercise_media_add">Добавить картинки</string>
+    <string name="exercise_media_gif">Добавить GIF</string>
+    <string name="exercise_media_camera">Камера</string>
+    <string name="exercise_media_empty">Нет медиа</string>
+    <string name="exercise_interval">Смена слайдов, с</string>
+    <string name="exercise_media_limit">Медиа упражнения не должно превышать 1 МБ.</string>
+    <string name="exercise_media_unsupported">Формат не поддерживается. Нужны JPG, PNG, WebP или GIF.</string>
+    <string name="exercise_error_empty">Введите название упражнения.</string>
+    <string name="exercise_saved">Упражнение сохранено</string>
+
     <!-- Конструктор -->
     <string name="editor_title_new">Новая программа</string>
     <string name="editor_title_edit">Изменить программу</string>
@@ -133,6 +160,20 @@
     <string name="editor_field_work">Работа, с</string>
     <string name="editor_field_rest">Отдых, с</string>
     <string name="editor_field_rounds">Раунды</string>
+    <string name="editor_items_title">Упражнения программы</string>
+    <string name="editor_custom_timing">Свои тайминги</string>
+    <string name="editor_add_item">Добавить упражнение</string>
+    <string name="editor_repeat_item">Повторить</string>
+    <string name="editor_remove_item">Удалить</string>
+    <string name="editor_empty_items">Добавьте упражнения в программу.</string>
+    <string name="editor_choose_exercise">Выберите упражнение</string>
+    <string name="editor_no_exercises">Сначала создайте упражнения в справочнике.</string>
+    <string name="editor_prepare_pause">Подготовка</string>
+    <string name="editor_rest_pause">Отдых</string>
+    <string name="editor_work_short">Работа</string>
+    <string name="editor_pause_short">Пауза</string>
+    <string name="timer_exercise">Упражнение %1$d из %2$d</string>
+    <string name="timer_repeat">Повторить</string>
     <string name="editor_total">Общая длительность: %1$s</string>
     <string name="editor_loading">Загрузка…</string>
     <string name="editor_load_failed">Не удалось загрузить программу</string>

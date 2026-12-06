@@ -1,53 +1,58 @@
 package ru.timer.app.domain.model
 
 import ru.timer.app.domain.timer.TimerConfig
+import ru.timer.app.domain.timer.TimerItem
 import java.util.Locale
 
-/** Программа тренировки в доменной модели. */
+/** Линейная программа: последовательность упражнений с общими и частными таймингами. */
 data class WorkoutProgram(
     val id: Long = 0L,
     val name: String,
     val prepareSec: Int = DEFAULT_PREPARE_SEC,
     val workSec: Int,
     val restSec: Int,
-    val rounds: Int,
-    val mediaByRound: List<RoundMedia> = emptyList(),
-    val mediaOptimized: Boolean = false,
-    val infoByRound: List<RoundInfo> = emptyList(),
+    val items: List<ProgramItem> = emptyList(),
 ) {
-    /** Подготовка + все рабочие фазы + отдых только между раундами. */
+    val totalRounds: Int
+        get() = items.size
+
+    /** Подготовка + работа и паузы всех упражнений. */
     val totalDurationSec: Int
-        get() = prepareSec + workSec * rounds + restSec * (rounds - 1).coerceAtLeast(0)
+        get() = items.indices.sumOf { index ->
+            val item = items[index]
+            item.effectivePause(prepareSec, restSec, index) + item.effectiveWork(workSec)
+        }
 
-    /** Медиа конкретного раунда (1..rounds), если оно добавлено. */
-    fun mediaForRound(round: Int): RoundMedia? =
-        mediaByRound.firstOrNull { it.round == round && it.files.isNotEmpty() }
-
-    /** Сведения об упражнении раунда (1..rounds), если они заданы. */
-    fun infoForRound(round: Int): RoundInfo? =
-        infoByRound.firstOrNull { it.round == round && !it.isEmpty }
+    fun itemAt(position: Int): ProgramItem? =
+        items.firstOrNull { it.position == position } ?: items.getOrNull(position - 1)
 
     val mediaFileCount: Int
-        get() = mediaByRound.sumOf { it.files.size }
+        get() = items.flatMap { it.exercise.mediaFiles }.distinct().size
 
     val hasMedia: Boolean
-        get() = mediaByRound.any { it.files.isNotEmpty() }
+        get() = items.any { it.exercise.hasMedia }
 
-    /** Схема для карточки: «30 / 10 × 3». */
     val scheme: String
-        get() = "$workSec / $restSec × $rounds"
+        get() = "$workSec / $restSec × ${items.size}"
 
     fun toTimerConfig(): TimerConfig = TimerConfig(
         name = name,
         prepareSec = prepareSec,
         workSec = workSec,
         restSec = restSec,
-        rounds = rounds,
+        rounds = items.size.coerceAtLeast(1),
         isQuickTimer = false,
+        items = items.mapIndexed { index, item ->
+            TimerItem(
+                workSec = item.effectiveWork(workSec),
+                pauseBeforeSec = item.effectivePause(prepareSec, restSec, index),
+            )
+        },
     )
 
     companion object {
         const val DEFAULT_PREPARE_SEC = 3
+        const val MAX_ITEMS = 100
     }
 }
 
@@ -82,7 +87,7 @@ object ProgramValidator {
             prepareSec !in 0..30 -> ProgramValidationError.PrepareOutOfRange
             workSec !in 1..3600 -> ProgramValidationError.WorkOutOfRange
             restSec !in 0..3600 -> ProgramValidationError.RestOutOfRange
-            rounds !in 1..99 -> ProgramValidationError.RoundsOutOfRange
+            rounds !in 1..WorkoutProgram.MAX_ITEMS -> ProgramValidationError.RoundsOutOfRange
             else -> null
         }
     }
@@ -92,8 +97,11 @@ object ProgramValidator {
         prepareSec = program.prepareSec,
         workSec = program.workSec,
         restSec = program.restSec,
-        rounds = program.rounds,
-    )
+        rounds = program.items.size,
+    ) ?: when {
+        program.items.isEmpty() -> ProgramValidationError.RoundsOutOfRange
+        else -> null
+    }
 }
 
 enum class ProgramValidationError {

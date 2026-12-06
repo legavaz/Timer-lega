@@ -296,7 +296,7 @@ fun LibraryScreen(
                 Text(
                     stringResource(
                         R.string.library_import_conflict_text,
-                        imported.name,
+                        imported.program.name,
                     ),
                 )
             },

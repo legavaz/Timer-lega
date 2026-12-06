@@ -22,8 +22,7 @@ import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.TtsStatus
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.prefs.SettingsRepository
-import ru.timer.app.domain.model.RoundInfo
-import ru.timer.app.domain.model.RoundMedia
+import ru.timer.app.domain.model.ProgramItem
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.settings.SignalSettings
 import ru.timer.app.domain.timer.TimerConfig
@@ -32,12 +31,6 @@ import ru.timer.app.domain.timer.TimerEvent
 import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.service.WorkoutService
-
-/** Содержимое раунда, скопированное кнопкой «+ раунд» на время тренировки. */
-data class RuntimeRound(
-    val media: RoundMedia?,
-    val info: RoundInfo?,
-)
 
 /**
  * Application-scoped контроллер: владеет движком, гоняет тик 250 мс,
@@ -65,8 +58,11 @@ class WorkoutController(
     private var lastCountdownNumber = 0
 
     private var currentProgram: WorkoutProgram? = null
-    private val _runtimeRounds = MutableStateFlow<Map<Int, RuntimeRound>>(emptyMap())
-    val runtimeRounds: StateFlow<Map<Int, RuntimeRound>> = _runtimeRounds.asStateFlow()
+    private val _runtimeItems = MutableStateFlow<Map<Int, ProgramItem>>(emptyMap())
+    val runtimeItems: StateFlow<Map<Int, ProgramItem>> = _runtimeItems.asStateFlow()
+
+    fun itemForRound(round: Int): ProgramItem? =
+        currentProgram?.items?.getOrNull(round - 1) ?: _runtimeItems.value[round]
 
     init {
         scope.launch {
@@ -105,14 +101,14 @@ class WorkoutController(
 
     fun startQuickTimer(seconds: Int) {
         currentProgram = null
-        _runtimeRounds.value = emptyMap()
+        _runtimeItems.value = emptyMap()
         engine.startQuickTimer(seconds)
         ensureService()
     }
 
     fun startProgram(program: WorkoutProgram) {
         currentProgram = program
-        _runtimeRounds.value = emptyMap()
+        _runtimeItems.value = emptyMap()
         engine.startProgram(program.toTimerConfig())
         ensureService()
     }
@@ -120,7 +116,7 @@ class WorkoutController(
     /** Ад-хок интервалы из голосовой команды — без программы и медиа. */
     fun startProgram(config: TimerConfig) {
         currentProgram = null
-        _runtimeRounds.value = emptyMap()
+        _runtimeItems.value = emptyMap()
         engine.startProgram(config)
         ensureService()
     }
@@ -149,7 +145,7 @@ class WorkoutController(
 
     fun stop() {
         currentProgram = null
-        _runtimeRounds.value = emptyMap()
+        _runtimeItems.value = emptyMap()
         engine.stop()
     }
 
@@ -159,22 +155,24 @@ class WorkoutController(
 
     fun addRound() {
         val state = this.state.value
-        val program = currentProgram
         if (
-            program != null &&
             state.isRunning &&
             state.phase != TimerPhase.Finished &&
             state.totalRounds < MAX_ROUNDS
         ) {
-            val newRound = state.totalRounds + 1
-            val sourceRound = state.round.coerceAtLeast(1)
-            val runtime = _runtimeRounds.value[sourceRound]
-            val media = program.mediaForRound(sourceRound) ?: runtime?.media
-            val info = program.infoForRound(sourceRound) ?: runtime?.info
-            if (media != null || info != null) {
-                _runtimeRounds.value = _runtimeRounds.value +
-                    (newRound to RuntimeRound(media = media, info = info))
+            val newPosition = state.totalRounds + 1
+            val source = itemForRound(state.round.coerceAtLeast(1))
+            if (source != null) {
+                _runtimeItems.value = _runtimeItems.value +
+                    (newPosition to source.copy(position = newPosition))
             }
+            val pause = if (source?.customTiming == true) {
+                source.pauseBeforeSec ?: currentProgram?.restSec ?: 0
+            } else {
+                currentProgram?.restSec ?: 0
+            }
+            engine.addRound(pause)
+            return
         }
         engine.addRound()
     }
@@ -298,3 +296,4 @@ class WorkoutController(
         const val MAX_ROUNDS = TimerEngine.MAX_ROUNDS
     }
 }
+

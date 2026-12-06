@@ -65,15 +65,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.timer.app.App
 import ru.timer.app.R
-import ru.timer.app.domain.model.RoundInfo
-import ru.timer.app.domain.model.RoundMedia
+import ru.timer.app.domain.model.Exercise
+import ru.timer.app.domain.model.ProgramItem
 import ru.timer.app.domain.model.RoundMediaType
+import ru.timer.app.domain.model.TagCatalog
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.domain.timer.formatMmSs
-import ru.timer.app.timer.RuntimeRound
 import ru.timer.app.ui.AppViewModelFactory
 import ru.timer.app.ui.theme.TimerTheme
 import ru.timer.app.ui.util.findActivity
@@ -92,7 +92,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
     val state by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val selectedProgram by viewModel.selectedProgram.collectAsStateWithLifecycle()
-    val runtimeRounds by viewModel.runtimeRounds.collectAsStateWithLifecycle()
+    val runtimeItems by viewModel.runtimeItems.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val voiceLevel by viewModel.voiceLevel.collectAsStateWithLifecycle()
     val ttsSpeaking by viewModel.ttsSpeaking.collectAsStateWithLifecycle()
@@ -134,7 +134,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
     TimerContent(
         state = state,
         selectedProgram = selectedProgram,
-        runtimeRounds = runtimeRounds,
+        runtimeItems = runtimeItems,
         voiceState = voiceState,
         voiceLevel = voiceLevel,
         ttsSpeaking = ttsSpeaking,
@@ -237,7 +237,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
 private fun TimerContent(
     state: TimerState,
     selectedProgram: WorkoutProgram?,
-    runtimeRounds: Map<Int, RuntimeRound>,
+    runtimeItems: Map<Int, ProgramItem>,
     voiceState: VoiceState,
     voiceLevel: Float,
     ttsSpeaking: Boolean,
@@ -258,7 +258,7 @@ private fun TimerContent(
         TimerLandscapeContent(
             state = state,
             selectedProgram = selectedProgram,
-            runtimeRounds = runtimeRounds,
+            runtimeItems = runtimeItems,
             voiceState = voiceState,
             voiceLevel = voiceLevel,
             ttsSpeaking = ttsSpeaking,
@@ -311,17 +311,25 @@ private fun TimerContent(
 
         Spacer(Modifier.height(8.dp))
 
+        val currentItem = itemForRound(state, selectedProgram, runtimeItems, next = false)
+        val nextItem = itemForRound(state, selectedProgram, runtimeItems, next = true)
         val roundMedia = if (!state.isQuickTimer && state.phase == TimerPhase.Work) {
-            mediaForRound(state, selectedProgram, runtimeRounds)
+            currentItem?.exercise?.media
         } else {
             null
         }
-        val roundInfo = roundInfoFor(state, selectedProgram, runtimeRounds)
-        val infoTitle = roundInfo?.title
-        val infoTags = roundInfo?.tags
+        val headerItem = if (
+            state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
+        ) {
+            nextItem
+        } else {
+            currentItem
+        }
+        val infoTitle = headerItem?.exercise?.name
+        val infoTags = headerItem?.exercise?.tagSlugs?.map { TagCatalog.label(it) }
         val showDescription = (
             state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
-            ) && !roundInfo?.description.isNullOrBlank()
+            ) && !nextItem?.exercise?.description.isNullOrBlank()
 
         if (!infoTitle.isNullOrBlank()) {
             Text(
@@ -345,9 +353,10 @@ private fun TimerContent(
         }
 
         val mediaName = roundMedia?.let { media ->
+            val elapsed = ((state.phaseDurationMs - state.remainingMs) / 1_000L)
+                .toInt()
+                .coerceAtLeast(0)
             if (media.type == RoundMediaType.Images) {
-                val elapsed = ((selectedProgram?.workSec ?: 0) - state.remainingSeconds)
-                    .coerceAtLeast(0)
                 media.files.getOrNull(media.imageIndexAt(elapsed))
             } else {
                 media.files.firstOrNull()
@@ -392,8 +401,12 @@ private fun TimerContent(
             if (state.totalRounds > 1) {
                 Text(
                     text = stringResource(
-                        R.string.timer_round,
-                        state.round.coerceAtLeast(1),
+                        R.string.timer_exercise,
+                        if (state.phase == TimerPhase.Rest) {
+                            (state.round + 1).coerceAtMost(state.totalRounds)
+                        } else {
+                            state.round.coerceAtLeast(1)
+                        },
                         state.totalRounds,
                     ),
                     style = MaterialTheme.typography.titleMedium,
@@ -416,7 +429,7 @@ private fun TimerContent(
         if (showDescription) {
             key(state.phase, state.round) {
                 RoundDescriptionPanel(
-                    info = roundInfo,
+                    exercise = nextItem!!.exercise,
                     remainingMs = state.remainingMs,
                     paused = state.isPaused,
                     compact = true,
@@ -474,7 +487,7 @@ private fun TimerContent(
                 modifier = Modifier.weight(1.2f),
             ) {
                 Text(
-                    stringResource(R.string.action_add_round),
+                    stringResource(R.string.timer_repeat),
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -613,7 +626,7 @@ private fun TimerContent(
 private fun TimerLandscapeContent(
     state: TimerState,
     selectedProgram: WorkoutProgram?,
-    runtimeRounds: Map<Int, RuntimeRound>,
+    runtimeItems: Map<Int, ProgramItem>,
     voiceState: VoiceState,
     voiceLevel: Float,
     ttsSpeaking: Boolean,
@@ -636,20 +649,28 @@ private fun TimerLandscapeContent(
         selectedProgram != null -> selectedProgram.name
         else -> stringResource(R.string.timer_quick_title)
     }
-    val roundInfo = roundInfoFor(state, selectedProgram, runtimeRounds)
-    val infoTitle = roundInfo?.title
-    val infoTags = roundInfo?.tags
-    val descriptionInfo = if (
+    val currentItem = itemForRound(state, selectedProgram, runtimeItems, next = false)
+    val nextItem = itemForRound(state, selectedProgram, runtimeItems, next = true)
+    val headerItem = if (
         state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
     ) {
-        roundInfo?.takeIf { !it.description.isNullOrBlank() }
+        nextItem
+    } else {
+        currentItem
+    }
+    val infoTitle = headerItem?.exercise?.name
+    val infoTags = headerItem?.exercise?.tagSlugs?.map { TagCatalog.label(it) }
+    val descriptionExercise = if (
+        state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
+    ) {
+        nextItem?.exercise?.takeIf { it.description.isNotBlank() }
     } else {
         null
     }
-    val media = if (descriptionInfo != null) {
+    val media = if (descriptionExercise != null) {
         null
     } else {
-        currentMediaFile(context, selectedProgram, runtimeRounds, state)
+        currentMediaFile(context, currentItem, state)
     }
     val startLabel = when {
         state.isRunning && state.isPaused -> stringResource(R.string.action_resume)
@@ -670,10 +691,10 @@ private fun TimerLandscapeContent(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (descriptionInfo != null) {
+            if (descriptionExercise != null) {
                 key(state.phase, state.round) {
                     RoundDescriptionPanel(
-                        info = descriptionInfo,
+                        exercise = descriptionExercise,
                         remainingMs = state.remainingMs,
                         paused = state.isPaused,
                         compact = false,
@@ -742,12 +763,28 @@ private fun TimerLandscapeContent(
                 )
             }
 
-            if (media != null || descriptionInfo != null) {
+            if (media != null || descriptionExercise != null) {
                 Spacer(Modifier.height(4.dp))
                 CircularTimer(
                     state = state,
                     widthFraction = 0.94f,
                     maxSize = 120.dp,
+                )
+            }
+
+            if (state.totalRounds > 1) {
+                Text(
+                    text = stringResource(
+                        R.string.timer_exercise,
+                        if (state.phase == TimerPhase.Rest) {
+                            (state.round + 1).coerceAtMost(state.totalRounds)
+                        } else {
+                            state.round.coerceAtLeast(1)
+                        },
+                        state.totalRounds,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -805,7 +842,7 @@ private fun TimerLandscapeContent(
                     enabled = state.isRunning,
                     modifier = Modifier.weight(1.2f),
                 ) {
-                    Text(stringResource(R.string.action_add_round), maxLines = 1)
+                    Text(stringResource(R.string.timer_repeat), maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onStop,
@@ -928,40 +965,36 @@ private fun TimerLandscapeContent(
     }
 }
 
-private fun roundInfoFor(
+private fun itemForRound(
     state: TimerState,
     program: WorkoutProgram?,
-    runtime: Map<Int, RuntimeRound>,
-): RoundInfo? {
+    runtime: Map<Int, ProgramItem>,
+    next: Boolean,
+): ProgramItem? {
     if (state.isQuickTimer) return null
-    val round = when (state.phase) {
-        TimerPhase.Prepare -> 1
-        TimerPhase.Rest -> state.round + 1
-        else -> state.round
+    val round = if (next) {
+        when (state.phase) {
+            TimerPhase.Prepare -> 1
+            TimerPhase.Rest -> state.round + 1
+            else -> state.round
+        }
+    } else {
+        state.round
     }.coerceAtLeast(1)
-    return program?.infoForRound(round) ?: runtime[round]?.info
-}
-
-private fun mediaForRound(
-    state: TimerState,
-    program: WorkoutProgram?,
-    runtime: Map<Int, RuntimeRound>,
-): RoundMedia? {
-    if (state.isQuickTimer) return null
-    return program?.mediaForRound(state.round) ?: runtime[state.round]?.media
+    return program?.items?.getOrNull(round - 1) ?: runtime[round]
 }
 
 /** Описание упражнения с плавной автопрокруткой под длительность фазы. */
 @Composable
 private fun RoundDescriptionPanel(
-    info: RoundInfo,
+    exercise: Exercise,
     remainingMs: Long,
     paused: Boolean,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
-    LaunchedEffect(info.description, paused, scroll.maxValue) {
+    LaunchedEffect(exercise.description, paused, scroll.maxValue) {
         if (paused) return@LaunchedEffect
         if (scroll.maxValue > scroll.value && remainingMs > 0) {
             scroll.animateScrollTo(
@@ -992,7 +1025,7 @@ private fun RoundDescriptionPanel(
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
-            text = info.description,
+            text = exercise.description,
             style = bodyStyle,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -1001,14 +1034,15 @@ private fun RoundDescriptionPanel(
 
 private fun currentMediaFile(
     context: Context,
-    program: WorkoutProgram?,
-    runtime: Map<Int, RuntimeRound>,
+    item: ProgramItem?,
     state: TimerState,
 ): Pair<File, RoundMediaType>? {
-    if (state.isQuickTimer || state.phase != TimerPhase.Work || program == null) return null
-    val media = mediaForRound(state, program, runtime) ?: return null
+    if (state.isQuickTimer || state.phase != TimerPhase.Work) return null
+    val media = item?.exercise?.media ?: return null
+    val elapsed = ((state.phaseDurationMs - state.remainingMs) / 1_000L)
+        .toInt()
+        .coerceAtLeast(0)
     val name = if (media.type == RoundMediaType.Images) {
-        val elapsed = (program.workSec - state.remainingSeconds).coerceAtLeast(0)
         media.files.getOrNull(media.imageIndexAt(elapsed))
     } else {
         media.files.firstOrNull()
@@ -1080,7 +1114,7 @@ private fun TimerContentPreview() {
                 totalRemainingMs = 78_000L,
             ),
             selectedProgram = null,
-            runtimeRounds = emptyMap(),
+            runtimeItems = emptyMap(),
             voiceState = VoiceState(),
             voiceLevel = 0f,
             ttsSpeaking = false,
@@ -1098,3 +1132,4 @@ private fun TimerContentPreview() {
         )
     }
 }
+

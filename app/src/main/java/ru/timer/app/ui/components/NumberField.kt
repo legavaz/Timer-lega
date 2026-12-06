@@ -35,7 +35,7 @@ fun NumberField(
     onValueChange: (Int) -> Unit,
     range: IntRange,
     step: Int,
-    error: ProgramValidationError?,
+    error: ProgramValidationError? = null,
     modifier: Modifier = Modifier,
 ) {
     var text by remember { mutableStateOf(value.toString()) }

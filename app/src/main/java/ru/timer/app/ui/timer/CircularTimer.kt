@@ -162,7 +162,7 @@ fun CircularTimer(
                 if (state.totalRounds > 1 && state.phase != TimerPhase.Idle) {
                     Text(
                         text = stringResource(
-                            R.string.timer_round,
+                            R.string.timer_exercise,
                             state.round.coerceAtLeast(1),
                             state.totalRounds,
                         ),

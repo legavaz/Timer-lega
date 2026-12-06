@@ -19,7 +19,7 @@ class VoiceProgramFactoryTest {
         assertEquals("Вечерняя", program.name)
         assertEquals(40, program.workSec)
         assertEquals(20, program.restSec)
-        assertEquals(5, program.rounds)
+        assertEquals(5, program.items.size)
         assertEquals(3, program.prepareSec)
     }
 
@@ -71,6 +71,6 @@ class VoiceProgramFactoryTest {
         assertEquals("Вечерняя", program.name)
         assertEquals(40, program.workSec)
         assertEquals(20, program.restSec)
-        assertEquals(5, program.rounds)
+        assertEquals(5, program.items.size)
     }
 }

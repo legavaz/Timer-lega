@@ -59,6 +59,7 @@ class WorkoutService : Service() {
             context = this,
             controller = controller,
             programs = container.programRepository,
+            exercises = container.exerciseRepository,
             settings = container.settingsRepository,
             tts = container.ttsController,
             sfx = container.sfxPlayer,

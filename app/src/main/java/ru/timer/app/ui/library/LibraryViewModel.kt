@@ -11,12 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.timer.app.data.exchange.ImportResult
+import ru.timer.app.data.exchange.ImportedProgram
 import ru.timer.app.data.exchange.ProgramPackageManager
 import ru.timer.app.data.exchange.ShareResult
-import ru.timer.app.data.media.MediaOptimizer
 import ru.timer.app.data.prefs.SettingsRepository
+import ru.timer.app.data.repository.ExerciseRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
+import ru.timer.app.domain.model.Exercise
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.timer.WorkoutController
 
@@ -35,10 +37,10 @@ enum class LibraryMessage {
 
 class LibraryViewModel(
     private val repository: ProgramRepository,
+    private val exerciseRepository: ExerciseRepository,
     private val controller: WorkoutController,
     private val settingsRepository: SettingsRepository,
     private val packageManager: ProgramPackageManager,
-    private val mediaOptimizer: MediaOptimizer,
 ) : ViewModel() {
 
     val programs: StateFlow<List<WorkoutProgram>> = repository.programs.stateIn(
@@ -50,8 +52,8 @@ class LibraryViewModel(
     private val _messages = MutableSharedFlow<LibraryMessage>(extraBufferCapacity = 1)
     val messages = _messages.asSharedFlow()
 
-    private val _pendingImport = MutableStateFlow<WorkoutProgram?>(null)
-    val pendingImport: StateFlow<WorkoutProgram?> = _pendingImport.asStateFlow()
+    private val _pendingImport = MutableStateFlow<ImportedProgram?>(null)
+    val pendingImport: StateFlow<ImportedProgram?> = _pendingImport.asStateFlow()
 
     private val _isWorking = MutableStateFlow(false)
     val isWorking: StateFlow<Boolean> = _isWorking.asStateFlow()
@@ -89,11 +91,11 @@ class LibraryViewModel(
             try {
                 when (val result = packageManager.import(uri)) {
                     is ImportResult.Success -> {
-                        val existing = repository.findByName(result.program.name)
-                        if (existing != null && existing.id != result.program.id) {
-                            _pendingImport.value = result.program
+                        val existing = repository.findByName(result.imported.program.name)
+                        if (existing != null) {
+                            _pendingImport.value = result.imported
                         } else {
-                            saveImported(result.program, replace = false)
+                            saveImported(result.imported, replace = false)
                         }
                     }
 
@@ -136,7 +138,6 @@ class LibraryViewModel(
         viewModelScope.launch {
             _isWorking.value = true
             try {
-                runCatching { mediaOptimizer.optimizeProgram(programId) }
                 val program = repository.getProgram(programId)
                 if (program == null) {
                     _messages.tryEmit(LibraryMessage.ExportFailed)
@@ -153,30 +154,49 @@ class LibraryViewModel(
         }
     }
 
-    private suspend fun saveImported(program: WorkoutProgram, replace: Boolean) {
-        val target = if (replace) {
-            val existing = repository.findByName(program.name)
-            if (existing != null) {
-                repository.replace(existing.id, program)
+    private suspend fun saveImported(imported: ImportedProgram, replace: Boolean) {
+        val savedExercises = mutableMapOf<String, Exercise>()
+        imported.exercises.forEach { exercise ->
+            val existing = exerciseRepository.findByExternalId(exercise.externalId)
+            val candidate = if (existing != null) {
+                exercise.copy(id = existing.id)
             } else {
-                repository.save(program)
+                exercise
             }
-        } else if (repository.findByName(program.name) != null) {
-            repository.save(program.copy(name = repository.uniqueName(program.name)))
+            val id = exerciseRepository.save(candidate)
+            savedExercises[exercise.externalId] = candidate.copy(id = id)
+        }
+
+        val programWithExercises = imported.program.copy(
+            id = 0L,
+            items = imported.program.items.map { item ->
+                item.copy(
+                    exercise = savedExercises[item.exercise.externalId] ?: item.exercise,
+                )
+            },
+        )
+
+        val target = if (replace) {
+            val existing = repository.findByName(programWithExercises.name)
+            if (existing != null) {
+                repository.replace(existing.id, programWithExercises)
+            } else {
+                repository.save(programWithExercises)
+            }
+        } else if (repository.findByName(programWithExercises.name) != null) {
+            repository.save(
+                programWithExercises.copy(name = repository.uniqueName(programWithExercises.name)),
+            )
         } else {
-            repository.save(program)
+            repository.save(programWithExercises)
         }
 
         when (target) {
             is ProgramSaveResult.Success -> {
-                if (program.mediaByRound.any { it.files.isNotEmpty() } && !program.mediaOptimized) {
-                    runCatching { mediaOptimizer.optimizeProgram(target.id) }
-                }
                 _messages.tryEmit(if (replace) LibraryMessage.Replaced else LibraryMessage.Imported)
             }
 
             else -> {
-                packageManager.discard(program)
                 _messages.tryEmit(LibraryMessage.ImportFailed)
             }
         }

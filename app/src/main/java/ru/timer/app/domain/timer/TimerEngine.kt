@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * Время считается от абсолютного дедлайна ([Clock.nowMs]), а не вычитанием
  * тиков, поэтому задержки тиков не накапливают дрейф. Движок не запускает
  * собственный цикл: сервис/контроллер вызывает [tick] каждые 250 мс.
+ *
+ * Программа — линейный список [TimerItem]: работа и пауза перед упражнением.
  */
 class TimerEngine(private val clock: Clock) {
 
@@ -23,6 +25,7 @@ class TimerEngine(private val clock: Clock) {
     val events: SharedFlow<TimerEvent> = _events.asSharedFlow()
 
     private var config: TimerConfig? = null
+    private var plan: MutableList<TimerItem> = mutableListOf()
     private var deadlineMs: Long = 0L
     private var pausedRemainingMs: Long = 0L
 
@@ -31,7 +34,7 @@ class TimerEngine(private val clock: Clock) {
         start(TimerConfig.quick(seconds))
     }
 
-    /** Интервальная программа: подготовка → работа/отдых → финиш. */
+    /** Программа: пауза перед упражнением → работа → пауза → … */
     fun startProgram(config: TimerConfig) {
         start(config)
     }
@@ -39,14 +42,16 @@ class TimerEngine(private val clock: Clock) {
     private fun start(newConfig: TimerConfig) {
         newConfig.validate()
         config = newConfig
+        plan = newConfig.resolvedItems().toMutableList()
 
-        val usePrepare = newConfig.prepareSec > 0
+        val first = plan.first()
+        val usePrepare = first.pauseBeforeSec > 0
         val phase = if (usePrepare) TimerPhase.Prepare else TimerPhase.Work
-        val round = if (usePrepare) 0 else 1
+        val round = 1
         val durationMs = if (usePrepare) {
-            newConfig.prepareSec * 1_000L
+            first.pauseBeforeSec * 1_000L
         } else {
-            newConfig.workSec * 1_000L
+            first.workSec * 1_000L
         }
 
         val now = clock.nowMs()
@@ -56,34 +61,27 @@ class TimerEngine(private val clock: Clock) {
         _state.value = TimerState(
             phase = phase,
             round = round,
-            totalRounds = newConfig.rounds,
+            totalRounds = plan.size,
             remainingMs = durationMs,
             phaseDurationMs = durationMs,
             isPaused = false,
             isRunning = true,
             programName = newConfig.name,
             isQuickTimer = newConfig.isQuickTimer,
-            totalRemainingMs = computeTotalRemaining(
-                phase,
-                round,
-                durationMs,
-                newConfig,
-                newConfig.rounds,
-            ),
+            totalRemainingMs = computeTotalRemaining(phase, round, durationMs),
         )
-        _events.tryEmit(TimerEvent.PhaseStarted(phase, round, newConfig.rounds))
+        _events.tryEmit(TimerEvent.PhaseStarted(phase, round, plan.size))
     }
 
     /** Вызывается периодически (250 мс). Обновляет остаток и двигает фазы. */
     fun tick() {
-        val currentConfig = config ?: return
         val state = _state.value
         if (!state.isRunning || state.isPaused) return
 
         val now = clock.nowMs()
         advanceTo(now)
         if (!_state.value.isRunning) return
-        refreshRemaining(now, currentConfig)
+        refreshRemaining(now)
     }
 
     fun pause() {
@@ -103,7 +101,6 @@ class TimerEngine(private val clock: Clock) {
                 afterAdvance.phase,
                 afterAdvance.round,
                 pausedRemainingMs,
-                config ?: return,
             ),
         )
         _events.tryEmit(TimerEvent.Paused(pausedRemainingMs))
@@ -120,28 +117,26 @@ class TimerEngine(private val clock: Clock) {
             remainingMs = pausedRemainingMs,
         )
         _events.tryEmit(TimerEvent.Resumed)
-        refreshRemaining(now, config ?: return)
+        refreshRemaining(now)
     }
 
     /** Завершает текущую фазу досрочно и переходит к следующей. */
     fun skip() {
         val state = _state.value
         if (!state.isRunning || state.phase == TimerPhase.Finished) return
-        val currentConfig = config ?: return
         val now = clock.nowMs()
 
         if (state.isPaused) {
-            // В паузе дедлайн «заморожен»; пропуск отсчитывается от текущего момента.
-            transitionAfterPhase(now, currentConfig)
+            transitionAfterPhase(now)
         } else {
             advanceTo(now)
             if (_state.value.isRunning) {
-                transitionAfterPhase(now, currentConfig)
+                transitionAfterPhase(now)
             }
         }
 
         if (_state.value.isRunning) {
-            refreshRemaining(now, currentConfig)
+            refreshRemaining(now)
         }
     }
 
@@ -151,7 +146,6 @@ class TimerEngine(private val clock: Clock) {
         val state = _state.value
         if (!state.isRunning || state.phase == TimerPhase.Finished) return
 
-        val currentConfig = config ?: return
         val newDuration = (state.phaseDurationMs + seconds * 1_000L)
             .coerceAtMost(MAX_PHASE_DURATION_MS)
         val delta = newDuration - state.phaseDurationMs
@@ -174,64 +168,60 @@ class TimerEngine(private val clock: Clock) {
         _state.value = state.copy(
             remainingMs = remaining,
             phaseDurationMs = newDuration,
-            totalRemainingMs = computeTotalRemaining(
-                state.phase,
-                state.round,
-                remaining,
-                currentConfig,
-            ),
+            totalRemainingMs = computeTotalRemaining(state.phase, state.round, remaining),
         )
         _events.tryEmit(TimerEvent.SecondsAdded(seconds))
     }
 
-    /** «Ещё раунд»: увеличивает общее число раундов на 1. */
-    fun addRound() {
+    /** «Повторить»: добавляет копию текущего упражнения в конец программы. */
+    fun addRound(pauseBeforeSec: Int? = null) {
         val state = _state.value
         if (!state.isRunning || state.phase == TimerPhase.Finished) return
-        if (state.totalRounds >= MAX_ROUNDS) return
+        if (plan.size >= MAX_ROUNDS) return
 
-        val currentConfig = config ?: return
-        val newTotal = state.totalRounds + 1
+        val current = plan.getOrNull(state.round - 1) ?: plan.lastOrNull() ?: return
+        val pause = pauseBeforeSec
+            ?: if (config?.items.isNullOrEmpty()) {
+                config?.restSec ?: current.pauseBeforeSec
+            } else {
+                current.pauseBeforeSec
+            }
+        plan.add(current.copy(pauseBeforeSec = pause.coerceIn(0, 3600)))
+
         _state.value = state.copy(
-            totalRounds = newTotal,
+            totalRounds = plan.size,
             totalRemainingMs = computeTotalRemaining(
                 state.phase,
                 state.round,
                 state.remainingMs,
-                currentConfig,
-                newTotal,
             ),
         )
-        _events.tryEmit(TimerEvent.RoundAdded(newTotal))
+        _events.tryEmit(TimerEvent.RoundAdded(plan.size))
     }
 
     fun stop() {
         config = null
+        plan = mutableListOf()
         deadlineMs = 0L
         pausedRemainingMs = 0L
         _state.value = TimerState()
         _events.tryEmit(TimerEvent.Stopped)
     }
 
-    /**
-     * Продвигает фазы, пока не достигнуто «настоящее» время. Новый дедлайн
-     * считается от предыдущего, поэтому задержка тика не съедает время.
-     */
     private fun advanceTo(now: Long) {
-        val currentConfig = config ?: return
         var guard = 0
         while (_state.value.isRunning && now >= deadlineMs && guard < MAX_TRANSITION_STEPS) {
             guard++
             val phaseEnd = deadlineMs
-            transitionAfterPhase(phaseEnd, currentConfig)
+            transitionAfterPhase(phaseEnd)
         }
     }
 
-    private fun transitionAfterPhase(phaseEnd: Long, currentConfig: TimerConfig) {
+    private fun transitionAfterPhase(phaseEnd: Long) {
         val current = _state.value
         _events.tryEmit(TimerEvent.PhaseFinished(current.phase, current.round))
 
-        val next = nextPhase(current, currentConfig)
+        val next = nextPhase(current)
         if (next == null) {
             finish()
             return
@@ -246,16 +236,10 @@ class TimerEngine(private val clock: Clock) {
             remainingMs = durationMs,
             phaseDurationMs = durationMs,
             isPaused = false,
-            totalRemainingMs = computeTotalRemaining(
-                next.phase,
-                next.round,
-                durationMs,
-                currentConfig,
-                current.totalRounds,
-            ),
+            totalRemainingMs = computeTotalRemaining(next.phase, next.round, durationMs),
         )
         _events.tryEmit(
-            TimerEvent.PhaseStarted(next.phase, next.round, current.totalRounds),
+            TimerEvent.PhaseStarted(next.phase, next.round, plan.size),
         )
     }
 
@@ -273,7 +257,7 @@ class TimerEngine(private val clock: Clock) {
         _events.tryEmit(TimerEvent.Finished)
     }
 
-    private fun refreshRemaining(now: Long, currentConfig: TimerConfig) {
+    private fun refreshRemaining(now: Long) {
         val state = _state.value
         if (!state.isRunning) return
 
@@ -284,79 +268,78 @@ class TimerEngine(private val clock: Clock) {
         }
         _state.value = state.copy(
             remainingMs = remaining,
-            totalRemainingMs = computeTotalRemaining(
-                state.phase,
-                state.round,
-                remaining,
-                currentConfig,
-                state.totalRounds,
-            ),
+            totalRemainingMs = computeTotalRemaining(state.phase, state.round, remaining),
         )
     }
 
-    private fun nextPhase(
-        state: TimerState,
-        currentConfig: TimerConfig,
-    ): NextPhase? = when (state.phase) {
+    private fun nextPhase(state: TimerState): NextPhase? = when (state.phase) {
         TimerPhase.Prepare -> NextPhase(
             phase = TimerPhase.Work,
             round = 1,
-            durationMs = currentConfig.workSec * 1_000L,
+            durationMs = plan.first().workSec * 1_000L,
         )
 
         TimerPhase.Work -> when {
-            state.round >= state.totalRounds -> null
-            currentConfig.restSec > 0 -> NextPhase(
+            state.round >= plan.size -> null
+            plan[state.round].pauseBeforeSec > 0 -> NextPhase(
                 phase = TimerPhase.Rest,
                 round = state.round,
-                durationMs = currentConfig.restSec * 1_000L,
+                durationMs = plan[state.round].pauseBeforeSec * 1_000L,
             )
 
             else -> NextPhase(
                 phase = TimerPhase.Work,
                 round = state.round + 1,
-                durationMs = currentConfig.workSec * 1_000L,
+                durationMs = plan[state.round].workSec * 1_000L,
             )
         }
 
         TimerPhase.Rest -> NextPhase(
             phase = TimerPhase.Work,
             round = state.round + 1,
-            durationMs = currentConfig.workSec * 1_000L,
+            durationMs = plan[state.round].workSec * 1_000L,
         )
 
         TimerPhase.Idle, TimerPhase.Finished -> null
     }
 
     /**
-     * Суммарный остаток тренировки: текущая фаза + все последующие.
-     * Нужен для превью и уведомления.
+     * Суммарный остаток: текущая фаза + все последующие работы и паузы.
      */
     private fun computeTotalRemaining(
         phase: TimerPhase,
         round: Int,
         remainingMs: Long,
-        currentConfig: TimerConfig,
-        totalRounds: Int = _state.value.totalRounds,
-    ): Long {
-        val workMs = currentConfig.workSec * 1_000L
-        val restMs = currentConfig.restSec * 1_000L
-        val rounds = totalRounds.coerceAtLeast(0)
+    ): Long = when (phase) {
+        TimerPhase.Idle, TimerPhase.Finished -> 0L
 
-        return when (phase) {
-            TimerPhase.Idle, TimerPhase.Finished -> 0L
-
-            TimerPhase.Prepare -> remainingMs + workMs * rounds + restMs * (rounds - 1).coerceAtLeast(0)
-
-            TimerPhase.Work -> {
-                val roundsAfter = (rounds - round).coerceAtLeast(0)
-                remainingMs + workMs * roundsAfter + restMs * roundsAfter
+        TimerPhase.Prepare -> {
+            var total = remainingMs
+            plan.forEachIndexed { index, item ->
+                if (index > 0) total += item.pauseBeforeSec * 1_000L
+                total += item.workSec * 1_000L
             }
+            total
+        }
 
-            TimerPhase.Rest -> {
-                val roundsAfter = (rounds - round).coerceAtLeast(0)
-                remainingMs + workMs * roundsAfter + restMs * (roundsAfter - 1).coerceAtLeast(0)
+        TimerPhase.Work -> {
+            var total = remainingMs
+            for (index in round until plan.size) {
+                total += plan[index].pauseBeforeSec * 1_000L
+                total += plan[index].workSec * 1_000L
             }
+            total
+        }
+
+        TimerPhase.Rest -> {
+            var total = remainingMs
+            val nextWork = plan.getOrNull(round) ?: return total
+            total += nextWork.workSec * 1_000L
+            for (index in round + 1 until plan.size) {
+                total += plan[index].pauseBeforeSec * 1_000L
+                total += plan[index].workSec * 1_000L
+            }
+            total
         }
     }
 
@@ -368,7 +351,7 @@ class TimerEngine(private val clock: Clock) {
 
     companion object {
         const val MAX_PHASE_DURATION_MS = 3_600_000L
-        const val MAX_ROUNDS = 99
+        const val MAX_ROUNDS = 100
         private const val MAX_TRANSITION_STEPS = 10_000
     }
 }

@@ -10,6 +10,7 @@ import ru.timer.app.data.exchange.ProgramPackageManager
 import ru.timer.app.data.media.MediaOptimizer
 import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.data.prefs.SettingsRepository
+import ru.timer.app.data.repository.ExerciseRepository
 import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.domain.timer.Clock
 import ru.timer.app.domain.timer.TimerEngine
@@ -36,7 +37,15 @@ class AppContainer(context: Context) {
     val mediaStorage: MediaStorage by lazy { MediaStorage(appContext) }
 
     val programRepository: ProgramRepository by lazy {
-        ProgramRepository(database.workoutProgramDao(), mediaStorage)
+        ProgramRepository(database)
+    }
+
+    val exerciseRepository: ExerciseRepository by lazy {
+        ExerciseRepository(
+            dao = database.exerciseDao(),
+            itemDao = database.programItemDao(),
+            mediaStorage = mediaStorage,
+        )
     }
 
     val programPackageManager: ProgramPackageManager by lazy {
@@ -44,7 +53,7 @@ class AppContainer(context: Context) {
     }
 
     val mediaOptimizer: MediaOptimizer by lazy {
-        MediaOptimizer(programRepository, mediaStorage)
+        MediaOptimizer(exerciseRepository, mediaStorage)
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
