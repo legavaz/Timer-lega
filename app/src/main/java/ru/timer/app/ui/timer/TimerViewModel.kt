@@ -27,6 +27,7 @@ class TimerViewModel(
     private val voiceControl: VoiceControlManager,
 ) : ViewModel() {
     val timerState: StateFlow<TimerState> = controller.state
+    val runtimeRounds = controller.runtimeRounds
     val ttsStatus: StateFlow<TtsStatus> = controller.ttsStatus
     val ttsSpeaking: StateFlow<Boolean> = controller.ttsSpeaking
     val voiceState: StateFlow<ru.timer.app.voice.VoiceState> = voiceControl.state
@@ -62,7 +63,7 @@ class TimerViewModel(
     }
 
     fun startProgram(program: WorkoutProgram) {
-        controller.startProgram(program.toTimerConfig())
+        controller.startProgram(program)
         viewModelScope.launch {
             settingsRepository.setSelectedProgramId(program.id)
         }

@@ -129,6 +129,9 @@ fun EditorScreen(
                         onRemoveFile = viewModel::removeMediaFile,
                         onIntervalChange = viewModel::setMediaInterval,
                         onClearRound = viewModel::clearRoundMedia,
+                        onTitleChange = viewModel::setRoundTitle,
+                        onDescriptionChange = viewModel::setRoundDescription,
+                        onTagsChange = viewModel::setRoundTags,
                         onDismissError = viewModel::dismissMediaError,
                     )
                 } else {

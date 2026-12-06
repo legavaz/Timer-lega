@@ -114,7 +114,7 @@ class CommandRouter(
         val currentSettings = settings.settings.first()
         val selected = currentSettings.selectedProgramId?.let { programs.getProgram(it) }
         if (selected != null) {
-            controller.startProgram(selected.toTimerConfig())
+            controller.startProgram(selected)
             speak(context.getString(R.string.tts_starting_program, selected.name))
             return
         }
@@ -134,7 +134,7 @@ class CommandRouter(
         val allPrograms = programs.getAllPrograms()
         when (val result = nameMatcher.match(query, allPrograms)) {
             is NameMatchResult.Match -> {
-                controller.startProgram(result.program.toTimerConfig())
+                controller.startProgram(result.program)
                 settings.setSelectedProgramId(result.program.id)
                 speak(context.getString(R.string.tts_starting_program, result.program.name))
             }

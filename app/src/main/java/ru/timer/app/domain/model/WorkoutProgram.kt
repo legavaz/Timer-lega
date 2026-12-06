@@ -13,6 +13,7 @@ data class WorkoutProgram(
     val rounds: Int,
     val mediaByRound: List<RoundMedia> = emptyList(),
     val mediaOptimized: Boolean = false,
+    val infoByRound: List<RoundInfo> = emptyList(),
 ) {
     /** Подготовка + все рабочие фазы + отдых только между раундами. */
     val totalDurationSec: Int
@@ -21,6 +22,10 @@ data class WorkoutProgram(
     /** Медиа конкретного раунда (1..rounds), если оно добавлено. */
     fun mediaForRound(round: Int): RoundMedia? =
         mediaByRound.firstOrNull { it.round == round && it.files.isNotEmpty() }
+
+    /** Сведения об упражнении раунда (1..rounds), если они заданы. */
+    fun infoForRound(round: Int): RoundInfo? =
+        infoByRound.firstOrNull { it.round == round && !it.isEmpty }
 
     val mediaFileCount: Int
         get() = mediaByRound.sumOf { it.files.size }

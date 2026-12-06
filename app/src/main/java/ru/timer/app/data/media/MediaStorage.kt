@@ -3,7 +3,10 @@ package ru.timer.app.data.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -14,6 +17,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Файловое хранилище медиа программ. Все картинки/GIF/видео копируются
@@ -153,9 +157,9 @@ class MediaStorage(context: Context) {
     }
 
     /**
-     * Уменьшает статичную картинку до 1024 px по длинной стороне,
-     * перекодирует без EXIF и старается уложиться в [MAX_IMAGE_BYTES].
-     * GIF/видео не трогает. Возвращает новое имя файла (может совпадать).
+     * Приводит статичную картинку к стандарту 1024×768 (4:3) без обрезки:
+     * изображение целиком вписывается в прозрачное поле и перекодируется в WebP
+     * без EXIF. GIF/видео не трогает. Возвращает новое имя файла (может совпадать).
      */
     fun optimizeImage(name: String): String? {
         val source = file(name)
@@ -179,31 +183,24 @@ class MediaStorage(context: Context) {
         ) ?: return null
 
         val oriented = applyOrientation(source, decoded)
-        val scaled = scaleToMaxSide(oriented, MAX_IMAGE_SIDE)
+        val standard = fitToStandardCanvas(oriented)
 
-        val outputExtension = when (extension) {
-            "png", "webp" -> "webp"
-            else -> "jpg"
-        }
+        val outputExtension = "webp"
         val baseName = name.substringBeforeLast('.', name)
-        var targetName = if (outputExtension == extension) name else "$baseName.$outputExtension"
+        var targetName = "$baseName.$outputExtension"
         if (targetName != name && file(targetName).exists()) {
             targetName = "${baseName}_opt.$outputExtension"
         }
 
-        val format = if (outputExtension == "webp") {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
-            } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
-            }
+        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
         } else {
-            Bitmap.CompressFormat.JPEG
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
         }
 
         val temp = File(root, "tmp_${UUID.randomUUID()}.$outputExtension")
-        val compressed = compressToLimit(scaled, temp, format) ?: run {
+        val compressed = compressToLimit(standard, temp, format) ?: run {
             temp.delete()
             return null
         }
@@ -234,6 +231,18 @@ class MediaStorage(context: Context) {
         return targetName
     }
 
+    /** Проверяет, что статичная картинка уже стандартного размера. */
+    fun ensureStandardImage(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension !in STATIC_IMAGE_EXTENSIONS) return name
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file(name).absolutePath, bounds)
+        if (bounds.outWidth == STANDARD_WIDTH && bounds.outHeight == STANDARD_HEIGHT) {
+            return name
+        }
+        return optimizeImage(name) ?: name
+    }
+
     private fun applyOrientation(source: File, bitmap: Bitmap): Bitmap {
         val orientation = runCatching {
             ExifInterface(source.absolutePath).getAttributeInt(
@@ -256,14 +265,26 @@ class MediaStorage(context: Context) {
         }.getOrDefault(bitmap)
     }
 
-    private fun scaleToMaxSide(bitmap: Bitmap, maxSide: Int): Bitmap {
-        val longest = maxOf(bitmap.width, bitmap.height)
-        if (longest <= maxSide) return bitmap
-        val ratio = maxSide.toFloat() / longest
-        val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
-        val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
-            .also { if (it !== bitmap) bitmap.recycle() }
+    /** Вписывает изображение целиком в прозрачный холст 1024×768 без искажений. */
+    private fun fitToStandardCanvas(bitmap: Bitmap): Bitmap {
+        val canvasBitmap = Bitmap.createBitmap(
+            STANDARD_WIDTH,
+            STANDARD_HEIGHT,
+            Bitmap.Config.ARGB_8888,
+        )
+        val canvas = Canvas(canvasBitmap)
+        val scale = minOf(
+            STANDARD_WIDTH.toFloat() / bitmap.width,
+            STANDARD_HEIGHT.toFloat() / bitmap.height,
+        )
+        val width = (bitmap.width * scale).roundToInt().coerceIn(1, STANDARD_WIDTH)
+        val height = (bitmap.height * scale).roundToInt().coerceIn(1, STANDARD_HEIGHT)
+        val left = (STANDARD_WIDTH - width) / 2
+        val top = (STANDARD_HEIGHT - height) / 2
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(bitmap, null, Rect(left, top, left + width, top + height), paint)
+        if (bitmap !== canvasBitmap) bitmap.recycle()
+        return canvasBitmap
     }
 
     private fun compressToLimit(
@@ -271,32 +292,20 @@ class MediaStorage(context: Context) {
         target: File,
         format: Bitmap.CompressFormat,
     ): Boolean? {
-        var current = bitmap
-        repeat(3) { pass ->
-            var quality = 82
-            while (quality >= 42) {
-                FileOutputStream(target).use { output ->
-                    if (!current.compress(format, quality, output)) return null
-                }
-                if (target.length() <= MAX_IMAGE_BYTES) return true
-                quality -= 10
+        var quality = 82
+        while (quality >= 42) {
+            FileOutputStream(target).use { output ->
+                if (!bitmap.compress(format, quality, output)) return null
             }
-            if (pass < 2) {
-                val next = Bitmap.createScaledBitmap(
-                    current,
-                    (current.width * 0.85f).toInt().coerceAtLeast(1),
-                    (current.height * 0.85f).toInt().coerceAtLeast(1),
-                    true,
-                )
-                if (next !== current) current.recycle()
-                current = next
-            }
+            if (target.length() <= MAX_IMAGE_BYTES) return true
+            quality -= 10
         }
         return target.length() <= MAX_IMAGE_BYTES
     }
 
     companion object {
-        const val MAX_IMAGE_SIDE = 1024
+        const val STANDARD_WIDTH = 1024
+        const val STANDARD_HEIGHT = 768
         const val MAX_IMAGE_BYTES = 350L * 1024L
         private const val MAX_DECODE_SIDE = 2048
         private val STATIC_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")

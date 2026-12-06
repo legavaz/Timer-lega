@@ -58,7 +58,7 @@ private fun ImageLoop(
     AndroidView(
         factory = { ctx ->
             ImageView(ctx).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+                scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageDrawable(drawable)
             }
         },

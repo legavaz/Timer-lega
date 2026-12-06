@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,17 +57,23 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.timer.app.App
 import ru.timer.app.R
+import ru.timer.app.domain.model.RoundInfo
+import ru.timer.app.domain.model.RoundMedia
 import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.settings.AppSettings
 import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.domain.timer.formatMmSs
+import ru.timer.app.timer.RuntimeRound
 import ru.timer.app.ui.AppViewModelFactory
 import ru.timer.app.ui.theme.TimerTheme
 import ru.timer.app.ui.util.findActivity
@@ -83,6 +92,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
     val state by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val selectedProgram by viewModel.selectedProgram.collectAsStateWithLifecycle()
+    val runtimeRounds by viewModel.runtimeRounds.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val voiceLevel by viewModel.voiceLevel.collectAsStateWithLifecycle()
     val ttsSpeaking by viewModel.ttsSpeaking.collectAsStateWithLifecycle()
@@ -124,6 +134,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
     TimerContent(
         state = state,
         selectedProgram = selectedProgram,
+        runtimeRounds = runtimeRounds,
         voiceState = voiceState,
         voiceLevel = voiceLevel,
         ttsSpeaking = ttsSpeaking,
@@ -226,6 +237,7 @@ fun TimerScreen(modifier: Modifier = Modifier) {
 private fun TimerContent(
     state: TimerState,
     selectedProgram: WorkoutProgram?,
+    runtimeRounds: Map<Int, RuntimeRound>,
     voiceState: VoiceState,
     voiceLevel: Float,
     ttsSpeaking: Boolean,
@@ -246,6 +258,7 @@ private fun TimerContent(
         TimerLandscapeContent(
             state = state,
             selectedProgram = selectedProgram,
+            runtimeRounds = runtimeRounds,
             voiceState = voiceState,
             voiceLevel = voiceLevel,
             ttsSpeaking = ttsSpeaking,
@@ -299,10 +312,38 @@ private fun TimerContent(
         Spacer(Modifier.height(8.dp))
 
         val roundMedia = if (!state.isQuickTimer && state.phase == TimerPhase.Work) {
-            selectedProgram?.mediaForRound(state.round)
+            mediaForRound(state, selectedProgram, runtimeRounds)
         } else {
             null
         }
+        val roundInfo = roundInfoFor(state, selectedProgram, runtimeRounds)
+        val infoTitle = roundInfo?.title
+        val infoTags = roundInfo?.tags
+        val showDescription = (
+            state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
+            ) && !roundInfo?.description.isNullOrBlank()
+
+        if (!infoTitle.isNullOrBlank()) {
+            Text(
+                text = infoTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (!infoTags.isNullOrEmpty()) {
+            Text(
+                text = infoTags.joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         val mediaName = roundMedia?.let { media ->
             if (media.type == RoundMediaType.Images) {
                 val elapsed = ((selectedProgram?.workSec ?: 0) - state.remainingSeconds)
@@ -370,6 +411,20 @@ private fun TimerContent(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (showDescription) {
+            key(state.phase, state.round) {
+                RoundDescriptionPanel(
+                    info = roundInfo,
+                    remainingMs = state.remainingMs,
+                    paused = state.isPaused,
+                    compact = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -558,6 +613,7 @@ private fun TimerContent(
 private fun TimerLandscapeContent(
     state: TimerState,
     selectedProgram: WorkoutProgram?,
+    runtimeRounds: Map<Int, RuntimeRound>,
     voiceState: VoiceState,
     voiceLevel: Float,
     ttsSpeaking: Boolean,
@@ -580,7 +636,21 @@ private fun TimerLandscapeContent(
         selectedProgram != null -> selectedProgram.name
         else -> stringResource(R.string.timer_quick_title)
     }
-    val media = currentMediaFile(context, selectedProgram, state)
+    val roundInfo = roundInfoFor(state, selectedProgram, runtimeRounds)
+    val infoTitle = roundInfo?.title
+    val infoTags = roundInfo?.tags
+    val descriptionInfo = if (
+        state.phase == TimerPhase.Prepare || state.phase == TimerPhase.Rest
+    ) {
+        roundInfo?.takeIf { !it.description.isNullOrBlank() }
+    } else {
+        null
+    }
+    val media = if (descriptionInfo != null) {
+        null
+    } else {
+        currentMediaFile(context, selectedProgram, runtimeRounds, state)
+    }
     val startLabel = when {
         state.isRunning && state.isPaused -> stringResource(R.string.action_resume)
         state.isRunning -> stringResource(R.string.action_pause)
@@ -600,7 +670,19 @@ private fun TimerLandscapeContent(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (media != null) {
+            if (descriptionInfo != null) {
+                key(state.phase, state.round) {
+                    RoundDescriptionPanel(
+                        info = descriptionInfo,
+                        remainingMs = state.remainingMs,
+                        paused = state.isPaused,
+                        compact = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp),
+                    )
+                }
+            } else if (media != null) {
                 RoundMediaView(
                     file = media.first,
                     type = media.second,
@@ -639,7 +721,28 @@ private fun TimerLandscapeContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (media != null) {
+            if (!infoTitle.isNullOrBlank()) {
+                Text(
+                    text = infoTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (!infoTags.isNullOrEmpty()) {
+                Text(
+                    text = infoTags.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (media != null || descriptionInfo != null) {
                 Spacer(Modifier.height(4.dp))
                 CircularTimer(
                     state = state,
@@ -825,13 +928,85 @@ private fun TimerLandscapeContent(
     }
 }
 
+private fun roundInfoFor(
+    state: TimerState,
+    program: WorkoutProgram?,
+    runtime: Map<Int, RuntimeRound>,
+): RoundInfo? {
+    if (state.isQuickTimer) return null
+    val round = when (state.phase) {
+        TimerPhase.Prepare -> 1
+        TimerPhase.Rest -> state.round + 1
+        else -> state.round
+    }.coerceAtLeast(1)
+    return program?.infoForRound(round) ?: runtime[round]?.info
+}
+
+private fun mediaForRound(
+    state: TimerState,
+    program: WorkoutProgram?,
+    runtime: Map<Int, RuntimeRound>,
+): RoundMedia? {
+    if (state.isQuickTimer) return null
+    return program?.mediaForRound(state.round) ?: runtime[state.round]?.media
+}
+
+/** Описание упражнения с плавной автопрокруткой под длительность фазы. */
+@Composable
+private fun RoundDescriptionPanel(
+    info: RoundInfo,
+    remainingMs: Long,
+    paused: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(info.description, paused, scroll.maxValue) {
+        if (paused) return@LaunchedEffect
+        if (scroll.maxValue > scroll.value && remainingMs > 0) {
+            scroll.animateScrollTo(
+                value = scroll.maxValue,
+                animationSpec = tween(
+                    durationMillis = remainingMs.toInt().coerceAtLeast(1),
+                    easing = LinearEasing,
+                ),
+            )
+        }
+    }
+
+    val bodyStyle = if (compact) {
+        MaterialTheme.typography.bodyMedium.copy(fontSize = 17.sp, lineHeight = 24.sp)
+    } else {
+        MaterialTheme.typography.bodyLarge.copy(fontSize = 22.sp, lineHeight = 31.sp)
+    }
+
+    Column(
+        modifier = modifier
+            .then(if (compact) Modifier.heightIn(max = 220.dp) else Modifier)
+            .verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.timer_exercise_description),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = info.description,
+            style = bodyStyle,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+    }
+}
+
 private fun currentMediaFile(
     context: Context,
     program: WorkoutProgram?,
+    runtime: Map<Int, RuntimeRound>,
     state: TimerState,
 ): Pair<File, RoundMediaType>? {
     if (state.isQuickTimer || state.phase != TimerPhase.Work || program == null) return null
-    val media = program.mediaForRound(state.round) ?: return null
+    val media = mediaForRound(state, program, runtime) ?: return null
     val name = if (media.type == RoundMediaType.Images) {
         val elapsed = (program.workSec - state.remainingSeconds).coerceAtLeast(0)
         media.files.getOrNull(media.imageIndexAt(elapsed))
@@ -905,6 +1080,7 @@ private fun TimerContentPreview() {
                 totalRemainingMs = 78_000L,
             ),
             selectedProgram = null,
+            runtimeRounds = emptyMap(),
             voiceState = VoiceState(),
             voiceLevel = 0f,
             ttsSpeaking = false,

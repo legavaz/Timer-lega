@@ -14,6 +14,7 @@ import ru.timer.app.data.repository.ProgramRepository
 import ru.timer.app.data.repository.ProgramSaveResult
 import ru.timer.app.domain.model.ProgramValidationError
 import ru.timer.app.domain.model.ProgramValidator
+import ru.timer.app.domain.model.RoundInfo
 import ru.timer.app.domain.model.RoundMedia
 import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.model.WorkoutProgram
@@ -42,6 +43,7 @@ data class EditorUiState(
     val saved: Boolean = false,
     val mediaByRound: List<RoundMedia> = emptyList(),
     val mediaOptimized: Boolean = true,
+    val infoByRound: List<RoundInfo> = emptyList(),
     val mediaBusy: Boolean = false,
     val mediaError: MediaEditError? = null,
     val orphanMediaPrompt: Boolean = false,
@@ -97,6 +99,7 @@ class EditorViewModel(
                             rounds = program.rounds,
                             mediaByRound = program.mediaByRound,
                             mediaOptimized = program.mediaOptimized,
+                            infoByRound = program.infoByRound,
                         )
                     }
                 }
@@ -270,6 +273,41 @@ class EditorViewModel(
         }
     }
 
+    fun setRoundTitle(round: Int, value: String) {
+        updateRoundInfo(round) {
+            it.copy(title = value.take(RoundInfo.MAX_TITLE_LENGTH))
+        }
+    }
+
+    fun setRoundDescription(round: Int, value: String) {
+        updateRoundInfo(round) {
+            it.copy(description = value.take(RoundInfo.MAX_DESCRIPTION_LENGTH))
+        }
+    }
+
+    fun setRoundTags(round: Int, tags: List<String>) {
+        updateRoundInfo(round) {
+            it.copy(
+                tags = tags
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .take(RoundInfo.MAX_TAGS),
+            )
+        }
+    }
+
+    private fun updateRoundInfo(round: Int, transform: (RoundInfo) -> RoundInfo) {
+        _state.update { state ->
+            val current = state.infoByRound.firstOrNull { it.round == round }
+                ?: RoundInfo(round = round)
+            val updated = transform(current).copy(round = round)
+            state.copy(
+                infoByRound = state.infoByRound.filterNot { it.round == round } + updated,
+            )
+        }
+    }
+
     fun dismissMediaError() {
         _state.update { it.copy(mediaError = null) }
     }
@@ -297,6 +335,9 @@ class EditorViewModel(
                 it.round in 1..current.rounds && it.files.isNotEmpty()
             },
             mediaOptimized = current.mediaOptimized || current.mediaFileCount == 0,
+            infoByRound = current.infoByRound.filter {
+                it.round in 1..current.rounds && !it.isEmpty
+            },
         )
 
         val validation = ProgramValidator.validate(program)

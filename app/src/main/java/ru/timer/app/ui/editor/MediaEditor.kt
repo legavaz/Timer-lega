@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import androidx.core.content.FileProvider
 import ru.timer.app.App
 import ru.timer.app.R
 import ru.timer.app.data.media.MediaStorage
+import ru.timer.app.domain.model.RoundInfo
 import ru.timer.app.domain.model.RoundMedia
 import ru.timer.app.domain.model.RoundMediaType
 import java.io.File
@@ -65,6 +67,9 @@ fun MediaEditorScreen(
     onRemoveFile: (Int, String) -> Unit,
     onIntervalChange: (Int, Int) -> Unit,
     onClearRound: (Int) -> Unit,
+    onTitleChange: (Int, String) -> Unit,
+    onDescriptionChange: (Int, String) -> Unit,
+    onTagsChange: (Int, List<String>) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -218,9 +223,11 @@ fun MediaEditorScreen(
         ) {
             items((1..rounds).toList(), key = { it }) { round ->
                 val media = state.mediaByRound.firstOrNull { it.round == round }
+                val info = state.infoByRound.firstOrNull { it.round == round }
                 RoundMediaCard(
                     round = round,
                     media = media,
+                    info = info,
                     mediaStorage = mediaStorage,
                     onAddImages = { requestAction(round, PickerAction.Images) },
                     onAddVideo = { requestAction(round, PickerAction.Video) },
@@ -228,6 +235,9 @@ fun MediaEditorScreen(
                     onRemoveFile = { name -> onRemoveFile(round, name) },
                     onIntervalChange = { seconds -> onIntervalChange(round, seconds) },
                     onClear = { onClearRound(round) },
+                    onTitleChange = { value -> onTitleChange(round, value) },
+                    onDescriptionChange = { value -> onDescriptionChange(round, value) },
+                    onTagsChange = { tags -> onTagsChange(round, tags) },
                 )
             }
         }
@@ -264,6 +274,7 @@ fun MediaEditorScreen(
 private fun RoundMediaCard(
     round: Int,
     media: RoundMedia?,
+    info: RoundInfo?,
     mediaStorage: MediaStorage,
     onAddImages: () -> Unit,
     onAddVideo: () -> Unit,
@@ -271,7 +282,14 @@ private fun RoundMediaCard(
     onRemoveFile: (String) -> Unit,
     onIntervalChange: (Int) -> Unit,
     onClear: () -> Unit,
+    onTitleChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onTagsChange: (List<String>) -> Unit,
 ) {
+    var tagsText by remember(round) {
+        mutableStateOf(info?.tags?.joinToString(", ").orEmpty())
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -300,6 +318,33 @@ private fun RoundMediaCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            OutlinedTextField(
+                value = info?.title.orEmpty(),
+                onValueChange = onTitleChange,
+                label = { Text(stringResource(R.string.editor_round_title)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = info?.description.orEmpty(),
+                onValueChange = onDescriptionChange,
+                label = { Text(stringResource(R.string.editor_round_description)) },
+                minLines = 3,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = tagsText,
+                onValueChange = { value ->
+                    tagsText = value
+                    onTagsChange(value.split(',').map(String::trim).filter(String::isNotBlank))
+                },
+                label = { Text(stringResource(R.string.editor_round_tags)) },
+                supportingText = { Text(stringResource(R.string.editor_round_tags_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             when {
                 media == null || media.files.isEmpty() -> {

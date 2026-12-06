@@ -178,6 +178,12 @@
     <string name="media_orphan_title">Удалить медиа лишних раундов?</string>
     <string name="media_orphan_text">Вы уменьшили число раундов. Медиа раундов, которых больше нет, можно удалить.</string>
     <string name="media_orphan_delete">Удалить</string>
+    <string name="editor_round_title">Название упражнения</string>
+    <string name="editor_round_description">Описание упражнения</string>
+    <string name="editor_round_tags">Теги</string>
+    <string name="editor_round_tags_hint">Через запятую: ноги, дома, разминка</string>
+    <string name="timer_next_exercise">Далее</string>
+    <string name="timer_exercise_description">Техника</string>
 
     <!-- Настройки -->
     <string name="settings_section_signals">Сигналы</string>

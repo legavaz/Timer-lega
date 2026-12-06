@@ -60,7 +60,7 @@ class LibraryViewModel(
     val shareRequests = _shareRequests.asSharedFlow()
 
     fun start(program: WorkoutProgram) {
-        controller.startProgram(program.toTimerConfig())
+        controller.startProgram(program)
         viewModelScope.launch {
             settingsRepository.setSelectedProgramId(program.id)
         }

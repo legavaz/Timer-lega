@@ -25,6 +25,8 @@ data class WorkoutProgramEntity(
     val mediaJson: String = "[]",
     @ColumnInfo(defaultValue = "0")
     val mediaOptimized: Boolean = false,
+    @ColumnInfo(defaultValue = "[]")
+    val infoJson: String = "[]",
 ) {
     fun toDomain(): WorkoutProgram = WorkoutProgram(
         id = id,
@@ -35,6 +37,7 @@ data class WorkoutProgramEntity(
         rounds = rounds,
         mediaByRound = RoundMediaCodec.decode(mediaJson),
         mediaOptimized = mediaOptimized,
+        infoByRound = RoundInfoCodec.decode(infoJson),
     )
 
     companion object {
@@ -54,6 +57,7 @@ data class WorkoutProgramEntity(
             updatedAt = updatedAt,
             mediaJson = RoundMediaCodec.encode(program.mediaByRound),
             mediaOptimized = program.mediaOptimized,
+            infoJson = RoundInfoCodec.encode(program.infoByRound),
         )
     }
 }

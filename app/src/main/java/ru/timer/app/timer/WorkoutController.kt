@@ -8,7 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -20,6 +22,9 @@ import ru.timer.app.audio.TtsController
 import ru.timer.app.audio.TtsStatus
 import ru.timer.app.audio.VibratorController
 import ru.timer.app.data.prefs.SettingsRepository
+import ru.timer.app.domain.model.RoundInfo
+import ru.timer.app.domain.model.RoundMedia
+import ru.timer.app.domain.model.WorkoutProgram
 import ru.timer.app.domain.settings.SignalSettings
 import ru.timer.app.domain.timer.TimerConfig
 import ru.timer.app.domain.timer.TimerEngine
@@ -27,6 +32,12 @@ import ru.timer.app.domain.timer.TimerEvent
 import ru.timer.app.domain.timer.TimerPhase
 import ru.timer.app.domain.timer.TimerState
 import ru.timer.app.service.WorkoutService
+
+/** Содержимое раунда, скопированное кнопкой «+ раунд» на время тренировки. */
+data class RuntimeRound(
+    val media: RoundMedia?,
+    val info: RoundInfo?,
+)
 
 /**
  * Application-scoped контроллер: владеет движком, гоняет тик 250 мс,
@@ -52,6 +63,10 @@ class WorkoutController(
 
     private var countdownKey: Pair<TimerPhase, Int>? = null
     private var lastCountdownNumber = 0
+
+    private var currentProgram: WorkoutProgram? = null
+    private val _runtimeRounds = MutableStateFlow<Map<Int, RuntimeRound>>(emptyMap())
+    val runtimeRounds: StateFlow<Map<Int, RuntimeRound>> = _runtimeRounds.asStateFlow()
 
     init {
         scope.launch {
@@ -89,11 +104,23 @@ class WorkoutController(
     }
 
     fun startQuickTimer(seconds: Int) {
+        currentProgram = null
+        _runtimeRounds.value = emptyMap()
         engine.startQuickTimer(seconds)
         ensureService()
     }
 
+    fun startProgram(program: WorkoutProgram) {
+        currentProgram = program
+        _runtimeRounds.value = emptyMap()
+        engine.startProgram(program.toTimerConfig())
+        ensureService()
+    }
+
+    /** Ад-хок интервалы из голосовой команды — без программы и медиа. */
     fun startProgram(config: TimerConfig) {
+        currentProgram = null
+        _runtimeRounds.value = emptyMap()
         engine.startProgram(config)
         ensureService()
     }
@@ -121,6 +148,8 @@ class WorkoutController(
     }
 
     fun stop() {
+        currentProgram = null
+        _runtimeRounds.value = emptyMap()
         engine.stop()
     }
 
@@ -129,6 +158,24 @@ class WorkoutController(
     }
 
     fun addRound() {
+        val state = this.state.value
+        val program = currentProgram
+        if (
+            program != null &&
+            state.isRunning &&
+            state.phase != TimerPhase.Finished &&
+            state.totalRounds < MAX_ROUNDS
+        ) {
+            val newRound = state.totalRounds + 1
+            val sourceRound = state.round.coerceAtLeast(1)
+            val runtime = _runtimeRounds.value[sourceRound]
+            val media = program.mediaForRound(sourceRound) ?: runtime?.media
+            val info = program.infoForRound(sourceRound) ?: runtime?.info
+            if (media != null || info != null) {
+                _runtimeRounds.value = _runtimeRounds.value +
+                    (newRound to RuntimeRound(media = media, info = info))
+            }
+        }
         engine.addRound()
     }
 
@@ -248,5 +295,6 @@ class WorkoutController(
         const val TAG = "TimerController"
         const val ENGINE_TICK_MS = 250L
         const val MIN_COUNTDOWN_PHASE_MS = 4_000L
+        const val MAX_ROUNDS = TimerEngine.MAX_ROUNDS
     }
 }

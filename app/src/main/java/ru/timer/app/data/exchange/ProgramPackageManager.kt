@@ -10,6 +10,7 @@ import org.json.JSONObject
 import ru.timer.app.BuildConfig
 import ru.timer.app.data.media.MediaStorage
 import ru.timer.app.domain.model.ProgramValidator
+import ru.timer.app.domain.model.RoundInfo
 import ru.timer.app.domain.model.RoundMedia
 import ru.timer.app.domain.model.RoundMediaType
 import ru.timer.app.domain.model.WorkoutProgram
@@ -256,8 +257,11 @@ class ProgramPackageManager(
                     originalName = sourceName,
                     expectedBytes = bytes.size.toLong(),
                 ) ?: return fail(ImportError.CorruptMedia)
-                newNames += file.name
-                importedFiles += file.name
+                // Статичные картинки приводим к стандарту 1024×768 при импорте.
+                val normalized = mediaStorage.ensureStandardImage(file.name)
+                if (normalized != file.name) importedFiles += file.name
+                newNames += normalized
+                importedFiles += normalized
             }
             mediaByRound += RoundMedia(
                 round = round,
@@ -267,10 +271,34 @@ class ProgramPackageManager(
             )
         }
 
+        val infoByRound = mutableListOf<RoundInfo>()
+        val exercisesArray = root.optJSONArray("exercises") ?: JSONArray()
+        for (index in 0 until exercisesArray.length()) {
+            val item = exercisesArray.optJSONObject(index) ?: continue
+            val round = item.optInt("round", 0)
+            if (round !in 1..rounds) continue
+            val tagsArray = item.optJSONArray("tags") ?: JSONArray()
+            val tags = buildList {
+                for (tagIndex in 0 until tagsArray.length()) {
+                    val tag = tagsArray.optString(tagIndex, "").trim()
+                    if (tag.isNotBlank()) add(tag)
+                }
+            }
+            val info = RoundInfo(
+                round = round,
+                title = item.optString("name", "").trim().take(RoundInfo.MAX_TITLE_LENGTH),
+                description = item.optString("description", "").trim()
+                    .take(RoundInfo.MAX_DESCRIPTION_LENGTH),
+                tags = tags.distinct().take(RoundInfo.MAX_TAGS),
+            )
+            if (!info.isEmpty) infoByRound += info
+        }
+
         return ImportResult.Success(
             candidate.copy(
                 mediaByRound = mediaByRound,
                 mediaOptimized = root.optBoolean("mediaOptimized", false),
+                infoByRound = infoByRound,
             ),
         )
     }
@@ -317,6 +345,21 @@ class ProgramPackageManager(
                 mediaArray.put(item)
             }
         root.put("mediaByRound", mediaArray)
+
+        val exercisesArray = JSONArray()
+        program.infoByRound
+            .filter { !it.isEmpty }
+            .sortedBy { it.round }
+            .forEach { info ->
+                exercisesArray.put(
+                    JSONObject()
+                        .put("round", info.round)
+                        .put("name", info.title)
+                        .put("description", info.description)
+                        .put("tags", JSONArray(info.tags)),
+                )
+            }
+        root.put("exercises", exercisesArray)
         return root
     }
 

@@ -11,7 +11,7 @@ import ru.timer.app.domain.model.normalizeProgramNameKey
 
 @Database(
     entities = [WorkoutProgramEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class TimerDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class TimerDatabase : RoomDatabase() {
             context.applicationContext,
             TimerDatabase::class.java,
             DB_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).addCallback(
             object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
@@ -46,6 +46,14 @@ abstract class TimerDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE workout_programs ADD COLUMN mediaOptimized INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE workout_programs ADD COLUMN infoJson TEXT NOT NULL DEFAULT '[]'",
                 )
             }
         }
