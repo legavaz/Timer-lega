@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ImagePlus, Loader2, Save, X } from "lucide-react";
 import { useI18n } from "@/i18n/provider";
@@ -78,7 +78,7 @@ export function ExerciseForm({
   existing: Existing;
 }) {
   const { dict } = useI18n();
-  const [state, action, pending] = useActionState<ExerciseFormState, FormData>(
+  const [state, submit, pending] = useActionState<ExerciseFormState, FormData>(
     saveExerciseAction,
     {},
   );
@@ -135,13 +135,19 @@ export function ExerciseForm({
     setGifFile(null);
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    submit(new FormData(event.currentTarget));
+  }
+
   const grouped = ["PURPOSE", "MUSCLE", "EQUIPMENT", "DIFFICULTY"].map((kind) => ({
     kind,
     items: tags.filter((tag) => tag.kind === kind),
   }));
 
   return (
-    <form action={action} className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
+    <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
       <input type="hidden" name="locale" value={locale} />
       {existing ? <input type="hidden" name="id" value={existing.id} /> : null}
 
@@ -394,9 +400,20 @@ export function ExerciseForm({
         </div>
 
         {state.error ? (
-          <p className="rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-xs text-accent">
-            {errorText(state.error, dict)}
-          </p>
+          <div
+            role="alert"
+            className="rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-xs text-accent"
+          >
+            <p>{errorText(state.error, dict)}</p>
+            {state.error === "VERIFY_REQUIRED" ? (
+              <Link
+                href={`/${locale}/verify/sent`}
+                className="mt-1 inline-block underline underline-offset-2"
+              >
+                {dict.auth.resend}
+              </Link>
+            ) : null}
+          </div>
         ) : null}
 
         <button
