@@ -66,6 +66,12 @@ export async function buildProgramPackage(program: ProgramWithItems) {
 
   const exerciseMeta = new Map<string, ExerciseMeta>();
   const uniqueFiles = new Map<string, ExerciseMedia>();
+  const legacyRounds: Array<{
+    round: number;
+    type: "Images" | "Gif";
+    intervalSec: number;
+    files: Array<{ name: string; sha256: string; mime: string }>;
+  }> = [];
   let total = 0;
 
   for (const item of sortedItems) {
@@ -106,6 +112,15 @@ export async function buildProgramPackage(program: ProgramWithItems) {
         media: fileMeta,
       });
     }
+
+    if (fileMeta.length) {
+      legacyRounds.push({
+        round: item.position,
+        type: gif ? "Gif" : "Images",
+        intervalSec: exercise.mediaIntervalSec,
+        files: fileMeta,
+      });
+    }
   }
 
   if (total > PACKAGE_LIMIT) throw new PackageError("PACKAGE_LIMIT");
@@ -122,20 +137,42 @@ export async function buildProgramPackage(program: ProgramWithItems) {
     customTiming: item.customTiming,
   }));
 
-  const manifest = {
-    schemaVersion: 2,
-    appVersion: "1.5.0",
-    generatedBy: "timer-lega-web",
-    mediaOptimized: true,
-    name: program.name,
-    defaults: {
-      prepareSec: program.prepareSec,
-      workSec: program.workSec,
-      restSec: program.restSec,
-    },
-    exercises: [...exerciseMeta.values()],
-    items,
-  };
+  const uniform = sortedItems.every((item) => !item.customTiming);
+
+  const manifest = uniform
+    ? {
+        schemaVersion: 1,
+        appVersion: "1.3.0",
+        generatedBy: "timer-lega-web",
+        mediaOptimized: true,
+        name: program.name,
+        prepareSec: program.prepareSec,
+        workSec: program.workSec,
+        restSec: program.restSec,
+        rounds: sortedItems.length,
+        mediaByRound: legacyRounds,
+        exercises: sortedItems.map((item) => ({
+          round: item.position,
+          id: item.exercise.id,
+          name: item.exercise.name,
+          description: item.exercise.description,
+          tags: item.exercise.tags.map(({ tag }) => tag.nameRu),
+        })),
+      }
+    : {
+        schemaVersion: 2,
+        appVersion: "1.5.0",
+        generatedBy: "timer-lega-web",
+        mediaOptimized: true,
+        name: program.name,
+        defaults: {
+          prepareSec: program.prepareSec,
+          workSec: program.workSec,
+          restSec: program.restSec,
+        },
+        exercises: [...exerciseMeta.values()],
+        items,
+      };
 
   const zip = new JSZip();
   zip.file("program.json", JSON.stringify(manifest));
