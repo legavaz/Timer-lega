@@ -17,7 +17,7 @@ type Existing = {
   visibility: "PUBLIC" | "PRIVATE";
   media: Media[];
   tagIds: string[];
-  freeTags?: string;
+  mediaIntervalSec: number;
 } | null;
 
 function errorText(code: string | undefined, dict: ReturnType<typeof useI18n>["dict"]) {
@@ -90,6 +90,7 @@ export function ExerciseForm({
   const [gifFile, setGifFile] = useState<Picked | null>(null);
   const [name, setName] = useState(existing?.name ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
+  const [mediaIntervalSec, setMediaIntervalSec] = useState(existing?.mediaIntervalSec ?? 10);
   const [attempted, setAttempted] = useState(false);
   const imagesInput = useRef<HTMLInputElement>(null);
   const gifInput = useRef<HTMLInputElement>(null);
@@ -250,6 +251,18 @@ export function ExerciseForm({
             </div>
           </div>
           <input type="hidden" name="mediaMode" value={mode} />
+          <label className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-2 text-xs text-muted">
+            {dict.exercise.mediaInterval}
+            <input
+              name="mediaIntervalSec"
+              type="number"
+              min={1}
+              max={3600}
+              value={mediaIntervalSec}
+              onChange={(event) => setMediaIntervalSec(Number(event.target.value))}
+              className="h-9 w-24 rounded-lg border border-border bg-background px-2 text-right text-sm text-foreground outline-none focus:border-accent/60"
+            />
+          </label>
 
           {mode === "images" ? (
             <div className="mt-4 space-y-3">
@@ -435,15 +448,6 @@ export function ExerciseForm({
                 </div>
               </div>
             ))}
-            <label className="block text-[11px] uppercase tracking-wide text-muted">
-              {dict.exercise.freeTags}
-              <input
-                name="freeTags"
-                defaultValue={existing?.freeTags}
-                placeholder={dict.exercise.freeTagsHint}
-                className="mt-1.5 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm normal-case tracking-normal text-foreground outline-none focus:border-accent/60"
-              />
-            </label>
           </div>
         </div>
 

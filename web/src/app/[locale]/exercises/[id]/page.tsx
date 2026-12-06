@@ -13,10 +13,13 @@ import { deleteExerciseAction } from "@/actions/interactions";
 
 export default async function ExercisePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
   const { locale: rawLocale, id } = await params;
+  const { error } = await searchParams;
   const locale = rawLocale as Locale;
   const dict = getDictionary(locale);
   const user = await getCurrentUser();
@@ -48,6 +51,12 @@ export default async function ExercisePage({
         <ArrowLeft className="size-4" />
         {dict.common.back}
       </Link>
+
+      {error === "inUse" ? (
+        <div className="mb-6 rounded-2xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent">
+          {dict.exercise.inUse}
+        </div>
+      ) : null}
 
       <div className="grid gap-8 lg:grid-cols-[1.25fr_0.75fr]">
         <div className="space-y-5">

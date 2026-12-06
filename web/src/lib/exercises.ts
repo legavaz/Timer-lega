@@ -171,6 +171,7 @@ export async function getMyExerciseOptions(userId: string) {
 
 export async function getAllTags() {
   return prisma.tag.findMany({
+    where: { kind: { not: "FREE" } },
     orderBy: [{ kind: "asc" }, { nameRu: "asc" }],
   });
 }

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Plus, Settings2, Shield } from "lucide-react";
+import { Pencil, Plus, Shield } from "lucide-react";
 import { getCurrentUser } from "@/lib/session";
 import { listMyExercises } from "@/lib/exercises";
 import { prisma } from "@/lib/prisma";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, exercisesCount } from "@/lib/format";
 import {
   EXERCISE_MEDIA_LIMIT,
   GLOBAL_STORAGE_LIMIT,
@@ -180,20 +180,28 @@ export default async function MyPage({
         {programs.length ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {programs.map((program) => (
-              <Link
+              <div
                 key={program.id}
-                href={`/${locale}/programs/${program.id}`}
                 className="card flex items-center justify-between gap-3 p-4 transition hover:border-accent/40"
               >
-                <div>
+                <Link
+                  href={`/${locale}/programs/${program.id}`}
+                  className="min-w-0 flex-1"
+                >
                   <p className="display text-base font-semibold">{program.name}</p>
                   <p className="mt-1 text-xs text-muted">
-                    {program._count.items} {dict.program.rounds.toLowerCase()} ·{" "}
-                    {program.workSec}/{program.restSec} × {program.rounds}
+                    {program._count.items} {exercisesCount(locale, program._count.items)} ·{" "}
+                    {program.workSec}/{program.restSec}
                   </p>
-                </div>
-                <Settings2 className="size-4 text-muted" />
-              </Link>
+                </Link>
+                <Link
+                  href={`/${locale}/programs/${program.id}/edit`}
+                  aria-label={dict.common.edit}
+                  className="grid size-9 place-items-center rounded-full border border-border text-muted transition hover:text-foreground"
+                >
+                  <Pencil className="size-4" />
+                </Link>
+              </div>
             ))}
           </div>
         ) : (

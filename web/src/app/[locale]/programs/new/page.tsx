@@ -28,6 +28,7 @@ export default async function NewProgramPage({
       </div>
       <ProgramForm
         locale={locale}
+        initial={null}
         exercises={exercises.map((exercise) => ({
           id: exercise.id,
           name: exercise.name,

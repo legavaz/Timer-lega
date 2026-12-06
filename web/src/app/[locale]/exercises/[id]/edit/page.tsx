@@ -41,6 +41,7 @@ export default async function EditExercisePage({
           name: exercise.name,
           description: exercise.description,
           visibility: exercise.visibility,
+          mediaIntervalSec: exercise.mediaIntervalSec,
           media: exercise.media.map((media) => ({
             id: media.id,
             kind: media.kind,
@@ -48,10 +49,6 @@ export default async function EditExercisePage({
             size: media.size,
           })),
           tagIds: exercise.tags.map(({ tag }) => tag.id),
-          freeTags: exercise.tags
-            .filter(({ tag }) => tag.kind === "FREE")
-            .map(({ tag }) => tag.nameRu)
-            .join(", "),
         }}
       />
     </div>

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Download, FileArchive } from "lucide-react";
+import { ArrowLeft, Download, FileArchive, Pencil } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { getDictionary } from "@/i18n/dictionaries";
 import type { Locale } from "@/i18n/config";
-import { packageSize, roundMediaSize } from "@/lib/package";
-import { formatBytes, formatSeconds, totalDuration } from "@/lib/format";
+import { itemMediaSize, packageSize } from "@/lib/package";
+import { formatBytes, formatSeconds } from "@/lib/format";
 import { Badge, TagPill } from "@/components/ui";
 
 export default async function ProgramPage({
@@ -24,7 +24,7 @@ export default async function ProgramPage({
     where: { id },
     include: {
       items: {
-        orderBy: { round: "asc" },
+        orderBy: { position: "asc" },
         include: {
           exercise: {
             include: {
@@ -41,7 +41,17 @@ export default async function ProgramPage({
   if (program.authorId !== user.id && user.role !== "ADMIN") notFound();
 
   const total = packageSize(program);
-  const duration = totalDuration(program.prepareSec, program.workSec, program.restSec, program.rounds);
+  const duration = program.items.reduce((sum, item, index) => {
+    const work = item.customTiming && item.workSec != null ? item.workSec : program.workSec;
+    const pause =
+      item.customTiming && item.pauseBeforeSec != null
+        ? item.pauseBeforeSec
+        : index === 0
+          ? program.prepareSec
+          : program.restSec;
+    return sum + work + pause;
+  }, 0);
+  const isOwner = program.authorId === user.id;
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 pt-8 sm:px-6">
@@ -61,16 +71,28 @@ export default async function ProgramPage({
             </p>
             <h1 className="display mt-1 text-3xl font-semibold">{program.name}</h1>
             <p className="mt-2 text-sm text-muted">
-              {program.workSec} / {program.restSec} × {program.rounds} · {formatSeconds(duration)}
+              {program.workSec} / {program.restSec} × {program.items.length} ·{" "}
+              {formatSeconds(duration)}
             </p>
           </div>
-          <a
-            href={`/api/programs/${program.id}/export`}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-black transition hover:brightness-110"
-          >
-            <Download className="size-4" />
-            {dict.common.export}
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {isOwner ? (
+              <Link
+                href={`/${locale}/programs/${program.id}/edit`}
+                className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2.5 text-sm text-muted transition hover:text-foreground"
+              >
+                <Pencil className="size-4" />
+                {dict.common.edit}
+              </Link>
+            ) : null}
+            <a
+              href={`/api/programs/${program.id}/export`}
+              className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-black transition hover:brightness-110"
+            >
+              <Download className="size-4" />
+              {dict.common.export}
+            </a>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3 text-xs text-muted sm:px-6">
@@ -85,18 +107,29 @@ export default async function ProgramPage({
         </div>
 
         <div className="divide-y divide-border">
-          {program.items.map((round) => {
-            const size = roundMediaSize(round);
+          {program.items.map((item, index) => {
+            const size = itemMediaSize(item);
             const over = size > 1024 * 1024;
+            const work =
+              item.customTiming && item.workSec != null ? item.workSec : program.workSec;
+            const pause =
+              item.customTiming && item.pauseBeforeSec != null
+                ? item.pauseBeforeSec
+                : index === 0
+                  ? program.prepareSec
+                  : program.restSec;
             return (
-              <div key={round.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
+              <div
+                key={item.id}
+                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:p-5"
+              >
                 <span className="display w-16 text-sm font-semibold text-muted">
-                  {String(round.round).padStart(2, "0")}
+                  {String(index + 1).padStart(2, "0")}
                 </span>
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {round.exercise.media[0] ? (
+                  {item.exercise.media[0] ? (
                     <img
-                      src={`/api/media/${round.exercise.media[0].id}`}
+                      src={`/api/media/${item.exercise.media[0].id}`}
                       alt=""
                       className="size-14 rounded-xl border border-border object-cover"
                     />
@@ -107,13 +140,13 @@ export default async function ProgramPage({
                   )}
                   <div className="min-w-0">
                     <Link
-                      href={`/${locale}/exercises/${round.exercise.id}`}
+                      href={`/${locale}/exercises/${item.exercise.id}`}
                       className="block truncate text-sm font-medium hover:text-accent"
                     >
-                      {round.exercise.name}
+                      {item.exercise.name}
                     </Link>
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {round.exercise.tags.slice(0, 3).map(({ tag }) => (
+                      {item.exercise.tags.slice(0, 3).map(({ tag }) => (
                         <TagPill key={tag.id}>
                           {locale === "en" ? tag.nameEn : tag.nameRu}
                         </TagPill>
@@ -121,9 +154,17 @@ export default async function ProgramPage({
                     </div>
                   </div>
                 </div>
-                <span className={`text-xs ${over ? "text-accent" : "text-muted"}`}>
-                  {formatBytes(size)} / 1 MB
-                </span>
+                <div className="flex flex-col items-start gap-1 text-xs text-muted sm:items-end">
+                  <span>
+                    {dict.program.workShort}: <span className="text-foreground">{work} с</span>
+                    <span className="mx-1">·</span>
+                    {index === 0 ? dict.program.prepareBefore : dict.program.restBefore}:{" "}
+                    <span className="text-foreground">{pause} с</span>
+                  </span>
+                  <span className={over ? "text-accent" : "text-muted"}>
+                    {formatBytes(size)} / 1 MB
+                  </span>
+                </div>
               </div>
             );
           })}

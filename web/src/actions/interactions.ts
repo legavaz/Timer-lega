@@ -124,6 +124,10 @@ export async function deleteExerciseAction(formData: FormData) {
   if (exercise.authorId !== userId && session?.user?.role !== "ADMIN") {
     throw new Error("FORBIDDEN");
   }
+  const usedInPrograms = await prisma.programItem.count({ where: { exerciseId } });
+  if (usedInPrograms > 0) {
+    redirect(`/${locale}/exercises/${exerciseId}?error=inUse`);
+  }
   await Promise.all(exercise.media.map((media) => deleteObject(media.storageKey)));
   await prisma.exercise.delete({ where: { id: exerciseId } });
   revalidatePath(`/${locale}/my`);

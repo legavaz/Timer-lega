@@ -83,6 +83,7 @@ model Exercise {
   authorId    String
   name        String
   description String         @db.Text
+  mediaIntervalSec Int       @default(10)
   visibility  Visibility     @default(PRIVATE)
   status      ExerciseStatus @default(ACTIVE)
   ratingAvg   Float          @default(0)
@@ -97,7 +98,7 @@ model Exercise {
   tags   ExerciseTag[]
   ratings Rating[]
   reports Report[]
-  rounds ProgramRound[]
+  programItems ProgramItem[]
 
   @@index([visibility, status, ratingAvg])
   @@index([authorId])
@@ -179,26 +180,27 @@ model Program {
   prepareSec Int
   workSec    Int
   restSec    Int
-  rounds     Int
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  author User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  items  ProgramRound[]
+  author User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  items  ProgramItem[]
 
   @@index([authorId])
 }
 
-model ProgramRound {
-  id         String @id @default(cuid())
-  programId  String
-  round      Int
-  exerciseId String
-  intervalSec Int   @default(10)
+model ProgramItem {
+  id              String  @id @default(cuid())
+  programId       String
+  position        Int
+  exerciseId      String
+  workSec         Int?
+  pauseBeforeSec  Int?
+  customTiming    Boolean @default(false)
 
   program  Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
   exercise Exercise @relation(fields: [exerciseId], references: [id])
 
-  @@unique([programId, round])
+  @@unique([programId, position])
   @@index([exerciseId])
 }

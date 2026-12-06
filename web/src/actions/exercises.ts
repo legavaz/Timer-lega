@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { containsBlockedContent, slugifyTag } from "@/lib/moderation";
+import { containsBlockedContent } from "@/lib/moderation";
 import { processMedia, MediaError, type ProcessedMedia } from "@/lib/images";
 import { putObject, deleteObject } from "@/lib/storage";
 import {
@@ -26,32 +26,6 @@ function localeOf(formData: FormData) {
   return String(formData.get("locale") || "ru") === "en" ? "en" : "ru";
 }
 
-async function resolveFreeTags(raw: string) {
-  const names = raw
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .slice(0, 8);
-  const ids: string[] = [];
-  for (const name of names) {
-    if (containsBlockedContent(name)) throw new Error("PROFANITY");
-    const slug = `free:${slugifyTag(name)}`;
-    if (!slug || slug === "free:") continue;
-    const tag = await prisma.tag.upsert({
-      where: { slug },
-      update: {},
-      create: {
-        slug,
-        kind: "FREE",
-        nameRu: name,
-        nameEn: name,
-      },
-    });
-    ids.push(tag.id);
-  }
-  return ids;
-}
-
 export async function saveExerciseAction(
   _prev: ExerciseFormState,
   formData: FormData,
@@ -69,6 +43,10 @@ export async function saveExerciseAction(
   const description = value(formData, "description");
   const visibility = value(formData, "visibility") === "PUBLIC" ? "PUBLIC" : "PRIVATE";
   const mediaMode = value(formData, "mediaMode") === "gif" ? "gif" : "images";
+  const mediaIntervalSec = Math.min(
+    3600,
+    Math.max(1, Number(formData.get("mediaIntervalSec")) || 10),
+  );
 
   if (name.length < 2 || name.length > 80 || description.length < 3) {
     return { error: "INVALID" };
@@ -85,15 +63,8 @@ export async function saveExerciseAction(
     : null;
   if (id && !existing) return { error: "NOT_FOUND" };
 
-  let freeTagIds: string[] = [];
-  try {
-    freeTagIds = await resolveFreeTags(value(formData, "freeTags"));
-  } catch {
-    return { error: "PROFANITY" };
-  }
-
   const selectedTagIds = formData.getAll("tags").map(String).filter(Boolean);
-  const allTagIds = Array.from(new Set([...selectedTagIds, ...freeTagIds]));
+  const allTagIds = Array.from(new Set(selectedTagIds));
 
   const keepMediaIds = new Set(formData.getAll("keepMedia").map(String));
   const imageFiles = formData
@@ -194,6 +165,7 @@ export async function saveExerciseAction(
         data: {
           name,
           description,
+          mediaIntervalSec,
           visibility,
           editedAt: new Date(),
           tags: {
@@ -212,6 +184,7 @@ export async function saveExerciseAction(
           authorId: user.id,
           name,
           description,
+          mediaIntervalSec,
           visibility,
           tags: { create: tagConnect.map((tag) => ({ tag: { connect: tag } })) },
           media: { create: mediaCreate },

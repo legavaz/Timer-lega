@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import JSZip from "jszip";
 import type {
   Program,
-  ProgramRound,
+  ProgramItem,
   Exercise,
   ExerciseMedia,
   ExerciseTag,
@@ -11,7 +11,7 @@ import type {
 import { getObject } from "@/lib/storage";
 
 export type ProgramWithItems = Program & {
-  items: (ProgramRound & {
+  items: (ProgramItem & {
     exercise: Exercise & {
       media: ExerciseMedia[];
       tags: (ExerciseTag & { tag: Tag })[];
@@ -32,15 +32,15 @@ export function exerciseMediaSize(exercise: { media: ExerciseMedia[] }) {
   return exercise.media.reduce((sum, media) => sum + media.size, 0);
 }
 
-export function roundMediaSize(round: ProgramWithItems["items"][number]) {
-  return round.exercise.media.reduce((sum, media) => sum + media.size, 0);
+export function itemMediaSize(item: ProgramWithItems["items"][number]) {
+  return exerciseMediaSize(item.exercise);
 }
 
 export function packageSize(program: ProgramWithItems) {
   const keys = new Set<string>();
   let total = 0;
-  for (const round of program.items) {
-    for (const media of round.exercise.media) {
+  for (const item of program.items) {
+    for (const media of item.exercise.media) {
       if (!keys.has(media.storageKey)) {
         keys.add(media.storageKey);
         total += media.size;
@@ -53,79 +53,88 @@ export function packageSize(program: ProgramWithItems) {
 export async function buildProgramPackage(program: ProgramWithItems) {
   if (!program.items.length) throw new PackageError("EMPTY");
 
-  const mediaByRound: Array<{
-    round: number;
-    type: "Images" | "Gif";
-    intervalSec: number;
-    files: Array<{ name: string; sha256: string; mime: string }>;
-  }> = [];
-  const exerciseMeta: Array<{
-    round: number;
+  const sortedItems = [...program.items].sort((a, b) => a.position - b.position);
+
+  type ExerciseMeta = {
     id: string;
     name: string;
     description: string;
-    tags: string[];
-  }> = [];
+    mediaIntervalSec: number;
+    tags: Array<{ slug: string; nameRu: string; nameEn: string }>;
+    media: Array<{ name: string; sha256: string; mime: string }>;
+  };
 
+  const exerciseMeta = new Map<string, ExerciseMeta>();
   const uniqueFiles = new Map<string, ExerciseMedia>();
   let total = 0;
 
-  for (const round of program.items) {
-    exerciseMeta.push({
-      round: round.round,
-      id: round.exercise.id,
-      name: round.exercise.name,
-      description: round.exercise.description,
-      tags: round.exercise.tags.map(({ tag }) => tag.nameRu),
-    });
+  for (const item of sortedItems) {
+    const exercise = item.exercise;
+    const media = [...exercise.media].sort((a, b) => a.sortOrder - b.sortOrder);
 
-    const media = round.exercise.media.sort((a, b) => a.sortOrder - b.sortOrder);
-    if (!media.length) continue;
+    const itemBytes = media.reduce((sum, file) => sum + file.size, 0);
+    if (itemBytes > ROUND_LIMIT) throw new PackageError("ROUND_LIMIT");
 
-    const roundBytes = media.reduce((sum, item) => sum + item.size, 0);
-    if (roundBytes > ROUND_LIMIT) throw new PackageError("ROUND_LIMIT");
-
-    const gif = media.find((item) => item.kind === "GIF");
-    const files = gif ? [gif] : media.filter((item) => item.kind === "IMAGE");
-    if (!files.length) continue;
+    const gif = media.find((file) => file.kind === "GIF");
+    const files = gif ? [gif] : media.filter((file) => file.kind === "IMAGE");
 
     const fileMeta = [];
-    for (const item of files) {
-      const name = item.storageKey.split("/").pop() || `${round.round}-${item.id}`;
-      const existing = uniqueFiles.get(name);
-      if (!existing) {
-        uniqueFiles.set(name, item);
-        total += item.size;
+    for (const file of files) {
+      const name = file.storageKey.split("/").pop() || `${item.position}-${file.id}`;
+      if (!uniqueFiles.has(name)) {
+        uniqueFiles.set(name, file);
+        total += file.size;
       }
       fileMeta.push({
         name,
-        sha256: await shaOf(item),
-        mime: item.mime,
+        sha256: await shaOf(file),
+        mime: file.mime,
       });
     }
 
-    mediaByRound.push({
-      round: round.round,
-      type: gif ? "Gif" : "Images",
-      intervalSec: round.intervalSec,
-      files: fileMeta,
-    });
+    if (!exerciseMeta.has(exercise.id)) {
+      exerciseMeta.set(exercise.id, {
+        id: exercise.id,
+        name: exercise.name,
+        description: exercise.description,
+        mediaIntervalSec: exercise.mediaIntervalSec,
+        tags: exercise.tags.map(({ tag }) => ({
+          slug: tag.slug,
+          nameRu: tag.nameRu,
+          nameEn: tag.nameEn,
+        })),
+        media: fileMeta,
+      });
+    }
   }
 
   if (total > PACKAGE_LIMIT) throw new PackageError("PACKAGE_LIMIT");
 
+  const items = sortedItems.map((item, index) => ({
+    exerciseId: item.exerciseId,
+    workSec: item.customTiming && item.workSec != null ? item.workSec : program.workSec,
+    pauseBeforeSec:
+      item.customTiming && item.pauseBeforeSec != null
+        ? item.pauseBeforeSec
+        : index === 0
+          ? program.prepareSec
+          : program.restSec,
+    customTiming: item.customTiming,
+  }));
+
   const manifest = {
-    schemaVersion: 1,
-    appVersion: "1.3.0",
+    schemaVersion: 2,
+    appVersion: "1.5.0",
     generatedBy: "timer-lega-web",
     mediaOptimized: true,
     name: program.name,
-    prepareSec: program.prepareSec,
-    workSec: program.workSec,
-    restSec: program.restSec,
-    rounds: program.rounds,
-    mediaByRound,
-    exercises: exerciseMeta,
+    defaults: {
+      prepareSec: program.prepareSec,
+      workSec: program.workSec,
+      restSec: program.restSec,
+    },
+    exercises: [...exerciseMeta.values()],
+    items,
   };
 
   const zip = new JSZip();

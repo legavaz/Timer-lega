@@ -14,7 +14,7 @@ export async function GET(
     where: { id },
     include: {
       items: {
-        orderBy: { round: "asc" },
+        orderBy: { position: "asc" },
         include: {
           exercise: {
             include: {
