@@ -120,6 +120,33 @@ PGDATA_DIR=/srv/timer/data/postgres
 
 ### Резервные копии
 
+Автоматический бэкап: `web/scripts/backup.sh` (запускается на сервере).
+
+Что кладёт в `BACKUP_ROOT/<YYYY-MM-DD>/`:
+
+- `database.sql.gz` — дамп PostgreSQL (plain SQL, gzip);
+- `media.tar.gz` — содержимое `MEDIA_DIR`;
+- `manifest.json` — дата, git-коммит, версия PostgreSQL, счётчики, SHA-256;
+- `RESTORE.md` — пошаговое восстановление;
+- `env.example` — шаблон окружения без секретов;
+- `SHA256SUMS` — контрольные суммы.
+
+Рядом создаётся архив `timer-lega-backup-<YYYY-MM-DD>.tar.gz`.
+По умолчанию хранятся последние 7 дней (`KEEP_DAYS`).
+
+```bash
+cd web
+BACKUP_ROOT=/var/backups/timer-lega KEEP_DAYS=7 bash scripts/backup.sh
+```
+
+Пример cron (ежедневно в 03:00):
+
+```cron
+0 3 * * * BACKUP_ROOT=/var/backups/timer-lega KEEP_DAYS=7 /bin/bash /path/to/web/scripts/backup.sh >> /var/backups/timer-lega/cron.log 2>&1
+```
+
+Ручной дамп для отладки:
+
 ```bash
 # база
 docker compose exec -T db pg_dump -U timer -d timer_lega > backup.sql
