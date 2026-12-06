@@ -207,6 +207,7 @@ class ProgramPackageManager(
         val version = root.optInt("schemaVersion", 0)
         val importedFiles = mutableListOf<String>()
         val importedCache = mutableMapOf<String, String>()
+        val expectedHashes = collectMediaHashes(root)
 
         fun fail(error: ImportError): ImportResult {
             mediaStorage.delete(importedFiles)
@@ -215,12 +216,16 @@ class ProgramPackageManager(
 
         fun importedName(sourceName: String): String? {
             importedCache[sourceName]?.let { return it }
-            val bytes = entries[sourceName] ?: return null
+            val bytes = entries[sourceName] ?: throw MissingMediaException()
+            val expected = expectedHashes[sourceName]
+            if (expected != null && sha256(bytes) != expected) {
+                throw CorruptMediaException()
+            }
             val file = mediaStorage.importBytes(
                 input = ByteArrayInputStream(bytes),
                 originalName = sourceName,
                 expectedBytes = bytes.size.toLong(),
-            ) ?: return null
+            ) ?: throw CorruptMediaException()
             val normalized = mediaStorage.ensureStandardImage(file.name)
             if (normalized != file.name) importedFiles += file.name
             importedFiles += normalized
@@ -228,11 +233,48 @@ class ProgramPackageManager(
             return normalized
         }
 
-        return when (version) {
-            2 -> importV2(root, ::importedName, ::fail)
-            1 -> importV1(root, ::importedName, ::fail)
-            else -> fail(ImportError.UnsupportedVersion)
+        return try {
+            when (version) {
+                2 -> importV2(root, ::importedName, ::fail)
+                1 -> importV1(root, ::importedName, ::fail)
+                else -> fail(ImportError.UnsupportedVersion)
+            }
+        } catch (_: MissingMediaException) {
+            fail(ImportError.MissingMedia)
+        } catch (_: CorruptMediaException) {
+            fail(ImportError.CorruptMedia)
         }
+    }
+
+    /** Хэши файлов из манифеста: v2 `exercises[].media[]` и v1 `mediaByRound[].files[]`. */
+    private fun collectMediaHashes(root: JSONObject): Map<String, String> {
+        val hashes = mutableMapOf<String, String>()
+
+        fun addFiles(array: JSONArray?) {
+            if (array == null) return
+            for (index in 0 until array.length()) {
+                val file = array.optJSONObject(index) ?: continue
+                val name = file.optString("name")
+                val hash = file.optString("sha256")
+                if (name.isNotBlank() && hash.isNotBlank()) {
+                    hashes[name] = hash.lowercase()
+                }
+            }
+        }
+
+        val exercises = root.optJSONArray("exercises")
+        if (exercises != null) {
+            for (index in 0 until exercises.length()) {
+                addFiles(exercises.optJSONObject(index)?.optJSONArray("media"))
+            }
+        }
+        val mediaByRound = root.optJSONArray("mediaByRound")
+        if (mediaByRound != null) {
+            for (index in 0 until mediaByRound.length()) {
+                addFiles(mediaByRound.optJSONObject(index)?.optJSONArray("files"))
+            }
+        }
+        return hashes
     }
 
     private fun importV2(
@@ -541,6 +583,10 @@ class ProgramPackageManager(
         MessageDigest.getInstance("SHA-256")
             .digest(bytes)
             .joinToString("") { "%02x".format(it) }
+
+    private class MissingMediaException : Exception()
+
+    private class CorruptMediaException : Exception()
 
     private companion object {
         const val SCHEMA_VERSION = 2

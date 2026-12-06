@@ -46,7 +46,7 @@
         │  └────────────────────┘      └────────────────────┘  │
         └──────────────────────────────────────────────────────┘
 
-        Android 1.4 (офлайн)  ── .timerprog (ZIP) ──  Веб-экспорт
+        Android 1.5 (офлайн)  ── .timerprog (ZIP) ──  Веб-экспорт
         Room, файлы, Vosk, TTS, foreground-сервис
 ```
 
@@ -57,7 +57,7 @@
 ```mermaid
 flowchart LR
     U["Пользователь<br/>браузер"]
-    A["Android 1.4<br/>офлайн-таймер"]
+    A["Android 1.5<br/>офлайн-таймер"]
     K["Keenetic KeenDNS<br/>HTTPS + прокси"]
     W["Веб-приложение<br/>Next.js"]
     DB[("PostgreSQL 16")]
@@ -220,7 +220,9 @@ flowchart TB
     subgraph UI["Compose UI"]
         TIMER["TimerScreen<br/>портрет / ландшафт"]
         LIB["LibraryScreen"]
-        EDIT["EditorScreen + MediaEditor"]
+        EDIT["EditorScreen"]
+        EXL["ExerciseListScreen"]
+        EXE["ExerciseEditorScreen"]
         SET["SettingsScreen"]
         ONB["Onboarding / WakeWord"]
     end
@@ -229,19 +231,20 @@ flowchart TB
         TVM["TimerViewModel"]
         LVM["LibraryViewModel"]
         EVM["EditorViewModel"]
+        XVM["ExerciseListViewModel<br/>ExerciseEditorViewModel"]
         SVM["SettingsViewModel"]
     end
 
     subgraph DOMAIN["Домен и таймер"]
-        CTRL["WorkoutController<br/>runtime-копии раундов"]
+        CTRL["WorkoutController<br/>runtime-копии упражнений"]
         ENG["TimerEngine<br/>Prepare/Work/Rest/Finished"]
-        MODEL["WorkoutProgram<br/>RoundMedia + RoundInfo"]
+        MODEL["WorkoutProgram + ProgramItem<br/>Exercise + ExerciseMedia"]
         VALID2["ProgramValidator"]
     end
 
     subgraph STORAGE["Хранение"]
-        ROOM[("Room DB v4<br/>workout_programs")]
-        FILES[("filesDir/programs/media")]
+        ROOM[("Room DB v5<br/>programs, program_items, exercises")]
+        FILES[("filesDir/media")]
         DS[("DataStore<br/>настройки")]
     end
 
@@ -262,6 +265,8 @@ flowchart TB
     TIMER --> TVM
     LIB --> LVM
     EDIT --> EVM
+    EXL --> XVM
+    EXE --> XVM
     SET --> SVM
     ONB --> SVM
 
@@ -269,7 +274,9 @@ flowchart TB
     LVM --> CTRL
     LVM --> PKG
     EVM --> MODEL
+    XVM --> MODEL
     EVM --> OPT
+    XVM --> OPT
 
     CTRL --> ENG
     CTRL --> SVC
@@ -279,11 +286,13 @@ flowchart TB
 
     LVM --> ROOM
     EVM --> ROOM
+    XVM --> ROOM
     PKG --> ROOM
     PKG --> FILES
     OPT --> MST
     MST --> FILES
     EVM --> MST
+    XVM --> MST
 
     TIMER --> VIEW
     VIEW --> FILES
@@ -295,21 +304,24 @@ flowchart TB
 
 | Экран | Реализовано |
 |---|---|
-| Таймер | быстрый таймер, программа, пауза, пропуск, +15 с, + раунд, стоп, голос |
-| Таймер, подготовка/отдых | описание следующего раунда, название и теги, автопрокрутка |
-| Таймер, работа | картинки/GIF/видео раунда, масштабирование без обрезки |
-| Библиотека | список программ, запуск, импорт/экспорт, дублирование, удаление |
-| Редактор | название, время, раунды, медиа, название/описание/теги упражнения |
+| Таймер | быстрый таймер, программа, пауза, пропуск, +15 с, «Повторить», стоп, голос |
+| Таймер, подготовка/отдых | описание следующего упражнения, название и теги, автопрокрутка |
+| Таймер, работа | картинки/GIF упражнения, масштабирование без обрезки |
+| Программы | список программ, запуск, импорт/экспорт v1/v2, дублирование, удаление |
+| Упражнения | справочник, поиск, фильтры по тегам, редактор, медиа |
+| Редактор | название, общие тайминги, линейный список упражнений, свои тайминги |
 | Настройки | озвучка, сигналы, вибрация, экран, быстрые таймеры, релизы |
 | Онбординг | разрешения, микрофон |
 
 ### Внутренние форматы Android
 
-- `mediaJson` — список `RoundMedia` (раунд, тип, интервал, файлы).
-- `infoJson` — список `RoundInfo` (раунд, название, описание, теги).
-- `runtimeRounds` — копии раундов, созданные кнопкой «+ раунд» на время
+- `exercises` — справочник: название, описание, структурированные теги, медиа.
+- `program_items` — линейный список программы: `position`, `exerciseId`,
+  необязательные `workSec`/`pauseBeforeSec` и флаг `customTiming`.
+- `runtimeItems` — копии упражнений, созданные кнопкой «Повторить» на время
   тренировки; в базу не пишутся.
-- Миграции Room: `1→2` mediaJson, `2→3` mediaOptimized, `3→4` infoJson.
+- Миграции Room: `1→2` mediaJson, `2→3` mediaOptimized, `3→4` infoJson,
+  `4→5` упражнения и линейные пункты программы.
 
 ---
 
@@ -327,8 +339,8 @@ erDiagram
     Tag ||--o{ ExerciseTag : "используется"
     Exercise ||--o{ Rating : "оценки"
     Exercise ||--o{ Report : "жалобы"
-    Program ||--o{ ProgramRound : "раунды"
-    Exercise ||--o{ ProgramRound : "выбрано"
+    Program ||--o{ ProgramItem : "пункты"
+    Exercise ||--o{ ProgramItem : "выбрано"
 
     User {
         string id PK
@@ -383,13 +395,14 @@ erDiagram
         int prepareSec
         int workSec
         int restSec
-        int rounds
     }
-    ProgramRound {
+    ProgramItem {
         string programId FK
-        int round
+        int position
         string exerciseId FK
-        int intervalSec
+        int workSec
+        int pauseBeforeSec
+        boolean customTiming
     }
 ```
 
@@ -491,15 +504,15 @@ sequenceDiagram
     participant S as Storage
     participant A as Android
 
-    U->>B: программа + упражнения по раундам
+    U->>B: программа + линейный список упражнений
     B->>N: FormData
-    N->>P: Program + ProgramRound
+    N->>P: Program + ProgramItem
     U->>B: Скачать .timerprog
     B->>E: GET /api/programs/:id/export
     E->>P: программа, упражнения, теги, медиа
     E->>S: чтение файлов, SHA-256
     E->>Z: program.json + media/
-    Z-->>B: ZIP (.timerprog)
+    Z-->>B: ZIP (.timerprog)<br/>v1 без своих таймингов, иначе v2
     B-->>A: файл вручную
 ```
 
@@ -519,18 +532,18 @@ sequenceDiagram
 
     U->>A: выбрать .timerprog
     A->>PKG: import(uri)
-    PKG->>PKG: ZIP, лимиты, SHA-256
+    PKG->>PKG: ZIP, лимиты, SHA-256 (v1/v2)
     PKG->>FS: импорт файлов + нормализация 1024×768
-    PKG->>DB: программа + mediaJson + infoJson
+    PKG->>DB: программа, пункты, упражнения
     U->>A: Запустить
     A->>CTRL: startProgram(program)
     CTRL->>ENG: TimerConfig
-    ENG-->>UI: фазы, раунд, остаток
-    UI->>UI: Prepare/Rest — описание следующего раунда
-    UI->>UI: Work — медиа раунда
+    ENG-->>UI: фазы, упражнение, остаток
+    UI->>UI: Prepare/Rest — описание следующего упражнения
+    UI->>UI: Work — медиа упражнения
 ```
 
-### 7.6 «+ раунд» во время тренировки
+### 7.6 «Повторить» во время тренировки
 
 ```mermaid
 sequenceDiagram
@@ -540,12 +553,12 @@ sequenceDiagram
     participant CTRL as WorkoutController
     participant ENG as TimerEngine
 
-    U->>UI: + раунд / голосовая команда
+    U->>UI: Повторить / голосовая команда
     UI->>CTRL: addRound()
-    CTRL->>CTRL: source = текущий раунд
-    CTRL->>CTRL: runtimeRounds[total+1] =<br/>media + info текущего
-    CTRL->>ENG: addRound()
-    ENG-->>UI: раунд total+1
+    CTRL->>CTRL: source = текущее упражнение
+    CTRL->>CTRL: runtimeItems[total+1] =<br/>упражнение + тайминги
+    CTRL->>ENG: addRound(pause)
+    ENG-->>UI: упражнение total+1
     Note over CTRL,UI: копия живёт только до остановки
 ```
 
@@ -565,11 +578,12 @@ media/<uuid>.gif
 
 | Поле | Назначение |
 |---|---|
-| `schemaVersion` | `1`, совместимость с 1.3+ |
+| `schemaVersion` | `2` для своих таймингов; `1` — совместимость со старыми приложениями |
 | `mediaOptimized` | признак нормализованных картинок |
-| `name`, `prepareSec`, `workSec`, `restSec`, `rounds` | параметры программы |
-| `mediaByRound` | раунд, `Images`/`Gif`, интервал, файлы + SHA-256 |
-| `exercises` | раунд, название, описание, теги (необязательно) |
+| `name`, `defaults` / `prepareSec`, `workSec`, `restSec` | параметры программы |
+| `exercises` | v2: справочник упражнений с медиа и SHA-256 |
+| `items` | v2: линейный список, ссылки на упражнения и свои тайминги |
+| `rounds`, `mediaByRound` | v1: старый формат по раундам, читается и конвертируется |
 
 ### Медиа
 
@@ -578,8 +592,8 @@ media/<uuid>.gif
 | Статичная картинка | 1024×768, 4:3, прозрачные поля, WebP |
 | Размер картинки | ~200 КБ (веб), до 350 КБ (Android) |
 | GIF | до 1 МБ, не перекодируется |
-| Видео | запрещено в вебе; Android поддерживает старые программы |
-| Лимит раунда | 1 МБ |
+| Видео | не поддерживается в справочнике; старые программы импортируются без видео |
+| Лимит упражнения | 1 МБ |
 | Лимит пакета | 10 МБ |
 
 ---
