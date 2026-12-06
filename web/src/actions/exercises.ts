@@ -7,6 +7,13 @@ import { prisma } from "@/lib/prisma";
 import { containsBlockedContent, slugifyTag } from "@/lib/moderation";
 import { processMedia, MediaError, type ProcessedMedia } from "@/lib/images";
 import { putObject, deleteObject } from "@/lib/storage";
+import {
+  EXERCISE_MEDIA_LIMIT,
+  GLOBAL_STORAGE_LIMIT,
+  USER_STORAGE_LIMIT,
+  getGlobalStorageUsage,
+  getUserMediaBytes,
+} from "@/lib/quota";
 import { requireVerifiedUser } from "@/lib/session";
 
 export type ExerciseFormState = { error?: string };
@@ -129,7 +136,7 @@ export async function saveExerciseAction(
   const keptSize = keptExisting.reduce((sum, media) => sum + media.size, 0);
   const newSize = newMedia.reduce((sum, media) => sum + media.size, 0);
 
-  if (keptSize + newSize > 1024 * 1024) {
+  if (keptSize + newSize > EXERCISE_MEDIA_LIMIT) {
     await Promise.all(uploadedKeys.map(deleteObject));
     return { error: "MEDIA_LIMIT" };
   }
@@ -142,6 +149,21 @@ export async function saveExerciseAction(
   if (mediaMode === "gif" && keptExisting.length > 1) {
     await Promise.all(uploadedKeys.map(deleteObject));
     return { error: "INVALID" };
+  }
+
+  const addedSize = keptSize + newSize;
+  if (addedSize > 0) {
+    const userMediaBytes = await getUserMediaBytes(user.id, existing?.id);
+    if (userMediaBytes + addedSize > USER_STORAGE_LIMIT) {
+      await Promise.all(uploadedKeys.map(deleteObject));
+      return { error: "USER_STORAGE_LIMIT" };
+    }
+
+    const globalUsage = await getGlobalStorageUsage(existing?.id);
+    if (globalUsage.usedBytes + addedSize > GLOBAL_STORAGE_LIMIT) {
+      await Promise.all(uploadedKeys.map(deleteObject));
+      return { error: "STORAGE_LIMIT" };
+    }
   }
 
   const mediaCreate = newMedia.map((media, index) => ({

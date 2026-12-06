@@ -28,6 +28,8 @@ function errorText(code: string | undefined, dict: ReturnType<typeof useI18n>["d
     PROFANITY: dict.errors.profanity,
     FILE_TYPE: dict.errors.fileType,
     MEDIA_LIMIT: dict.errors.mediaLimit,
+    USER_STORAGE_LIMIT: dict.errors.userStorageLimit,
+    STORAGE_LIMIT: dict.errors.storageLimit,
     NOT_FOUND: dict.errors.notFound,
     GENERIC: dict.errors.generic,
   };
